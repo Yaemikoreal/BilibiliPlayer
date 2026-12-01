@@ -1,14 +1,13 @@
 """Bilibili interactive archives and native end-of-scene choices."""
 import asyncio
 from collections import deque
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import hashlib
 import json
 import math
 import os
 from pathlib import Path
 import re
-import subprocess
 import time
 
 from bilibili_api.interactive_video import InteractiveVideo
@@ -63,23 +62,32 @@ def route_plan(titles, choices):
 
 
 def media_info(path):
-    cmd = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-           "stream=width,height:stream_side_data=rotation:format=duration", "-of", "json", path]
-    proc = subprocess.run(cmd, capture_output=True, timeout=40)
-    if proc.returncode:
-        raise ValueError(f"ffprobe 无法读取视频：{path}")
-    info = json.loads(proc.stdout)
-    if not info.get("streams"):
+    from pymediainfo import MediaInfo
+
+    with open(path, "rb") as stream:
+        info = MediaInfo.parse(stream)
+    if not info.video_tracks:
         raise ValueError(f"素材缺少视频轨道：{path}")
-    stream = info["streams"][0]
-    w, h = stream["width"], stream["height"]
-    rotation = next((s["rotation"] for s in stream.get("side_data_list", []) if "rotation" in s), 0)
-    if round(rotation) % 180 == 90:
+    video = info.video_tracks[0]
+    w, h = int(video.width or 0), int(video.height or 0)
+    if round(float(video.rotation or 0)) % 180 == 90:
         w, h = h, w
-    seconds = float(info["format"].get("duration", 0))
-    if w < h or w <= 0 or h <= 0 or not math.isfinite(seconds) or seconds <= 0:
+    duration = float(info.general_tracks[0].duration or video.duration or 0)
+    if w < h or w <= 0 or h <= 0 or not math.isfinite(duration) or duration <= 0:
         raise ValueError(f"请检查画幅和时长，互动视频需要非竖屏素材：{path}")
-    return {"dimension": {"width": w, "height": h}, "duration": round(seconds * 1000)}
+    return {"dimension": {"width": w, "height": h}, "duration": round(duration)}
+
+
+def file_hash(path):
+    value = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            value.update(chunk)
+    return value.hexdigest()
+
+
+def read_state(path):
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
 def compile_tree(aid, titles, routes, direct, media, cids):
@@ -207,28 +215,45 @@ async def interactive_upload(*, paths, titles, title, desc, tid, tags, cover, so
         raise ValueError("resume_bvid 应为完整 BV 号。")
     if preview:
         media = await asyncio.to_thread(lambda: [media_info(p) for p in paths])
-        return dict(status="preview", published=False, pages=titles, choices=routes, media=media)
+        return dict(success=True, status="preview", published=False, pages=titles, choices=routes, media=media)
     cred = credential_fn()
-    job = digest([cred.dedeuserid or digest(cred.sessdata), title, titles, paths])
+    desc = (desc or "")[:2000]
+    tag_list = [t.strip() for t in (tags or "").split(",") if t.strip()] or ["视频"]
+    cover_pic = None
+    if cover and cover.strip() and Path(cover.strip()).is_file():
+        try:
+            cover_pic = await asyncio.to_thread(Picture.from_file, cover.strip())
+        except (OSError, ValueError):
+            pass  # Use the same first-frame fallback as a missing cover.
+    owner = cred.dedeuserid or digest(cred.sessdata)
+    legacy_job = digest([owner, title, titles, paths])
+    files = await asyncio.to_thread(lambda: [file_hash(p) for p in paths])
+    cover_hash = hashlib.sha256(cover_pic.content).hexdigest() if cover_pic else None
+    job = digest([legacy_job, files, desc, tid, tag_list, source, cover_hash])
     state_dir.mkdir(parents=True, exist_ok=True)
     record = state_dir / (job + ".json")
+    if resume_bvid and not record.exists():
+        # Attaching a tree to an existing BV does not upload these files/metadata.
+        record = state_dir / (job + "-" + resume_bvid + ".json")
     graph_hash = digest(routes)
     with job_lock(record.with_suffix(".lock")):
-        state = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
+        state = read_state(record)
+        if not state and not resume_bvid and not retry_upload:
+            legacy = read_state(state_dir / (legacy_job + ".json"))
+            if legacy:
+                return dict(success=False, status="check_archive", bvid=legacy.get("bvid"),
+                            message="旧记录没有文件指纹。请核对创作中心后，用 resume_bvid 续提或确认新建后设置 retry_upload。")
         bvid = state.get("bvid") or resume_bvid
         if resume_bvid and state.get("bvid") and resume_bvid != state["bvid"]:
             raise ValueError("恢复用 BV 号与本机记录不一致。")
-        if state.get("phase") == "submitted" and state.get("graph_hash") == graph_hash:
-            return dict(status="story_submitted", bvid=bvid, cached=True)
-        if state.get("phase") == "submitted" and not resume_bvid:
-            raise ValueError(f"该素材已投稿为 {bvid}。如需更新选项，请明确传入此 resume_bvid。")
         if state.get("phase") == "uploading" and not bvid and not retry_upload:
-            return dict(status="check_archive", message="上次建稿结果未知。请核对创作中心；如已建稿，传入 resume_bvid。如确认没有建稿，可设置 retry_upload=true。")
+            return dict(success=False, status="check_archive", message="上次建稿结果未知。请核对创作中心；如已建稿，传入 resume_bvid。如确认没有建稿，可设置 retry_upload=true。")
         media = state.get("media") or await asyncio.to_thread(lambda: [media_info(p) for p in paths])
         if not bvid:
-            cover_pic = Picture.from_file(cover) if cover else await cover_fn(paths[0])
+            if cover_pic is None:
+                cover_pic = await cover_fn(paths[0])
             pages = [VideoUploaderPage(path=p, title=t, description="") for p, t in zip(paths, titles)]
-            meta = VideoMeta(title=title, desc=desc, tid=tid, tags=[t.strip() for t in tags.split(",") if t.strip()],
+            meta = VideoMeta(title=title, desc=desc, tid=tid, tags=tag_list,
                              cover=cover_pic, original=not bool(source), source=source or None).__dict__()
             meta["interactive"] = 1
             state = dict(phase="uploading_files", media=media)
@@ -245,22 +270,38 @@ async def interactive_upload(*, paths, titles, title, desc, tid, tags, cover, so
                     raise ValueError("服务器未返回有效 BV 号。")
             except Exception as exc:
                 if state["phase"] == "uploading_files":
-                    return dict(status="upload_failed", message="分 P 或封面上传失败，可以重试。", error=str(exc))
-                return dict(status="check_archive", message="请核对创作中心是否已建稿，再恢复任务。", error=str(exc))
+                    return dict(success=False, status="upload_failed", message="分 P 或封面上传失败，可以重试。", error=str(exc))
+                return dict(success=False, status="check_archive", message="请核对创作中心是否已建稿，再恢复任务。", error=str(exc))
             state.update(phase="archive_created", bvid=bvid)
             checkpoint(record, state)
-        try:
-            video = InteractiveVideo(bvid=bvid, credential=cred)
-            info = await video.up_get_ivideo_pages()
-            if resume_bvid and not state.get("bvid"):
-                archive = info.get("archive") or {}
-                if archive.get("title") != title or str(archive.get("interactive")) != "1":
-                    raise ValueError("恢复前需要创作中心确认此 BV 是标题匹配的互动稿件。")
-            cids = bind_pages(info, titles, video.get_aid())
-            tree = compile_tree(video.get_aid(), titles, routes, direct, media, cids)
-            await save_tree(cred, tree)
-        except Exception as exc:
-            return dict(status="story_pending", bvid=bvid, error=str(exc),
-                        next_step="核对分 P 和剧情树状态；使用相同参数和此 resume_bvid 继续，仅提交剧情树。")
-        checkpoint(record, dict(phase="submitted", bvid=bvid, media=media, graph_hash=graph_hash))
-        return dict(status="story_submitted", bvid=bvid, pages=len(titles), choices=len(choices))
+        receipt = state_dir / (bvid + ".json")
+        revision = dict(job=job, graph_hash=graph_hash)
+        with ExitStack() as locks:
+            try:
+                locks.enter_context(job_lock(receipt.with_suffix(".lock")))
+            except ValueError:
+                return dict(success=False, status="story_pending", bvid=bvid,
+                            next_step="此稿件正在更新剧情树。请等待当前提交结束后核对，再用此 resume_bvid 续提。")
+            current = read_state(receipt)
+            if state.get("phase") == "submitted" and current == revision:
+                return dict(success=True, status="story_submitted", bvid=bvid, cached=True)
+            if not resume_bvid and (current or state.get("phase") == "submitted"):
+                return dict(success=False, status="story_pending", bvid=bvid,
+                            next_step="此稿件已有剧情树提交记录。请核对创作中心，如需替换选项，请传入此 resume_bvid。")
+            try:
+                video = InteractiveVideo(bvid=bvid, credential=cred)
+                info = await video.up_get_ivideo_pages()
+                if resume_bvid and not state.get("bvid"):
+                    archive = info.get("archive") or {}
+                    if archive.get("title") != title or str(archive.get("interactive")) != "1":
+                        raise ValueError("恢复前需要创作中心确认此 BV 是标题匹配的互动稿件。")
+                cids = bind_pages(info, titles, video.get_aid())
+                tree = compile_tree(video.get_aid(), titles, routes, direct, media, cids)
+                checkpoint(receipt, {})  # A lost response may still mean the server changed the tree.
+                await save_tree(cred, tree)
+            except Exception as exc:
+                return dict(success=False, status="story_pending", bvid=bvid, error=str(exc),
+                            next_step="核对分 P 和剧情树状态；使用相同参数和此 resume_bvid 继续，仅提交剧情树。")
+            checkpoint(receipt, revision)
+            checkpoint(record, dict(phase="submitted", bvid=bvid, media=media, graph_hash=graph_hash))
+            return dict(success=True, status="story_submitted", bvid=bvid, pages=len(titles), choices=len(choices))

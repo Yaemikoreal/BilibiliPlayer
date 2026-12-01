@@ -194,7 +194,7 @@ flowchart LR
 
 ### 互动投稿示例
 
-在 `bili_upload_video_multi` 中按顺序提供视频路径和各分 P 的唯一标题。设置 `preview: true` 可以先在本机用 ffprobe 检查素材和分支。以下是三个分 P 的选项参数，P1 是入口，P3 是结尾。
+在 `bili_upload_video_multi` 中按顺序提供视频路径和各分 P 的唯一标题。设置 `preview: true` 可以先在本机检查素材画幅、时长和分支。通过 `requirements.txt` 安装的 pymediainfo 读取视频信息，无需 ffprobe。以下是三个分 P 的选项参数，P1 是入口，P3 是结尾。
 
 ```json
 {
@@ -208,6 +208,8 @@ flowchart LR
 ```
 
 有 2–4 个出口时显示按钮，单一出口自动跳转。实际投稿需要账号具备互动投稿权限。关闭预检后，工具先建稿，再用创作中心返回的分 P CID 提交剧情树。`story_pending` 时可用原参数和返回的 BV 号作为 `resume_bvid` 续提。`check_archive` 表示建稿回执不确定，请先在创作中心核对。`story_submitted` 表示接口已确认收到剧情树，审核和播放状态以 B 站为准。
+
+预检完成或剧情树提交成功时，返回值为 `success: true`。待续提、待核对或上传失败时返回 `success: false`，具体原因见 `status`。替换同一路径的素材或修改投稿信息后，会按新的投稿处理。升级前的本地记录缺少素材指纹，首次重试时需要先核对创作中心的记录。
 
 ## 🔐 安全与免责
 
