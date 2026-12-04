@@ -16,7 +16,7 @@ const SSE_HEARTBEAT_MS = 15_000
  *   - 2026-10-22 · BV1xrnz6gEVD · 看过+赞过 · 折1万次，会坏吗？iPhone Duo深度评测
  *   - 2026-10-22 · 21:58 · 第二轮值班开始（已登录，凭证有效） · -
  * 时间可选（第二格是 HH:MM 才算时间，否则并入动作所在格）。没有 BV 的是备注行
- * （第 N 轮值班开始 / 本轮配额说明 / 搜索档跳过），按 console-demo-data.mjs 的口径保留：
+ * （第 N 轮值班开始 / 本轮配额说明 / 搜索档跳过），按原账本口径保留：
  * bvid 为 ''，备注原文放 action，其余段拼进 title；占位符 - / — 视为空单元格，不落进字段。
  * 兼容旧账本格式「YYYY-MM-DD HH:MM · …」（时间写在日期格里），老文件和老测试不回归。
  */
@@ -362,6 +362,11 @@ export function createApiHandler(deps) {
       }
       if (method === 'POST' && path === `${PREFIX}/stop`) {
         return sendJson(res, 200, deps.stopDuty())
+      }
+      /* ── 压审熔断：主人确认后恢复自动值班（见 lib/verify.js；只写 state.shadowbanAckAt，不改 config）── */
+      if (method === 'POST' && path === `${PREFIX}/shadowban/ack`) {
+        if (typeof deps.ackShadowban !== 'function') return sendJson(res, 503, { ok: false, error: '熔断恢复不可用' })
+        return sendJson(res, 200, { ok: true, ...deps.ackShadowban() })
       }
       if (method === 'GET' && path === `${PREFIX}/config`) {
         const cfg = effectiveConfig(patchConfig(), deps.configFile)

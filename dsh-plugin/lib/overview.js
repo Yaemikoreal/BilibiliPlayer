@@ -11,6 +11,7 @@ import { dayKeyOf } from './activity.js'
 import { roundAccounting, lastRoundFrom, presenceFrom } from './round.js'
 // ⭐ 排班口径统一在 lib/schedule.js：windows 模式的 nextWindow/nextWindowLabel 在这里保留为兼容导出
 import { normalizeSchedule, nextRunAt as scheduleNextRunAt, scheduleLabel } from './schedule.js'
+import { shadowbanFrom } from './verify.js'
 
 const DAY_MS = 86400_000
 
@@ -305,6 +306,8 @@ export function buildOverview(o = {}) {
       lastPollOk: state.lastReplyPollOk !== false,
     },
     presence,
+    // ⭐ 发后复核（2026-12-03 方案 D）：账本 verify 事件的 7 天汇总 + 熔断状态，纯派生、不出网
+    shadowban: shadowbanFrom(presencePool, { now, ackAt: state.shadowbanAckAt }),
     health: o.health || { cli: '', cliCheckedAt: '', cred: false, routeOk: false },
     model: cfg.modelProvider && cfg.modelName
       ? { mode: 'config', provider: cfg.modelProvider, model: cfg.modelName }
