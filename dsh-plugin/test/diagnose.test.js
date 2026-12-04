@@ -280,9 +280,13 @@ test('credential fetchJson 挂起 → 内部短超时转 warn（不被单项总�
     assert.equal(it.detail, '连接 B站 失败/超时（网络或风控原因，稍后再试）')
     assert.equal(it.fix, '')
     assert.doesNotMatch(it.detail, /检查超时/)
-    // 内部预算 = min(5000, 800-200) = 600ms：应明显早于 800ms 单项总超时
-    assert.ok(it.durationMs >= 450 && it.durationMs < 800, `durationMs=${it.durationMs}`)
-    assert.ok(elapsed < 3000)
+    // 内部预算 = min(5000, 800-200) = 600ms：应明显早于 800ms 单项总超时。
+    // ⚠️ 上界别卡在 800：全量套件并行时事件循环会被其他用例（spawn Python 探针）挤住，
+    //    600ms 的定时器实测能拖到 800ms 之后才回调——此时语义仍然正确（回的是「连接失败/超时」
+    //    而不是「检查超时」，说明赢的是内部预算而不是单项总超时），只是 wall-clock 变长。
+    //    这里只守「不早于预算」，上界放到 2s 留余量；真正的语义判据是上面两条 status/detail 断言。
+    assert.ok(it.durationMs >= 450 && it.durationMs < 2000, `durationMs=${it.durationMs}`)
+    assert.ok(elapsed < 8000, `elapsed=${elapsed}`)
     assert.equal(report.ok, true)
   } finally {
     clearTimeout(keepAlive)
