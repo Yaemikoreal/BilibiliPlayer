@@ -23,7 +23,7 @@
 
 ## 1. 一句话定位与三层分工
 
-**一句话**：用 `mcp_server.py` 把B站变成 Agent 可调用的 34 个工具，再用一个 DSH 插件把这些工具、一套值班章程、一个人设卡和一键控制台组装起来，让 Agent 按配额、按排班、有纪律地运营一个B站小号。
+**一句话**：用 `mcp_server.py` 把B站变成 Agent 可调用的 35 个工具，再用一个 DSH 插件把这些工具、一套值班章程、一个人设卡和一键控制台组装起来，让 Agent 按配额、按排班、有纪律地运营一个B站小号。
 
 三层职责泾渭分明：
 
@@ -94,7 +94,7 @@
 | 轮次生命周期 | `index.js:1161` `runDuty` + `index.js:1290-1362` 收尾 | 20 分钟硬超时、SIGTERM→强杀进程树、占位报告、报告兜底回填 |
 | 回复通知轮询 | `index.js:1363` 起（每 5 分钟） | 拉 msgfeed → `reply-in` 事件，失败退避（`lib/replies.js:9` 1→5→15 分钟） |
 | 心跳自愈 | `index.js:1408` | `running=true` 但子进程已消失 ⇒ 纠正状态 |
-| 发后复核（对抗压审） | `mcp_server.py` `bili_reply` → `bili_verify_recent_comments` | **已按方案 B 落地（2026-10-30）**：`bili_reply` 发出时自记账 `verify-pending.jsonl`（7 天 TTL）；独立只读工具登录态出网核对（根评论 reply/main cursor 翻页 / 楼中楼 reply/reply），10 分钟审核宽限窗防误报。实验依据 `analysis/2026-10-30-post-reply-verification-probe.md` |
+| 发后复核（对抗压审） | `mcp_server.py` `_verify_sidepass`（`bili_received_replies` 入口）→ `_verify_run` → 账本 `verify` 事件；宿主 `lib/verify.js` 派生 | **已闭环（2026-12-03，方案 D 旁路复核）**：`bili_reply` 发出时自记账 `verify-pending.jsonl`（7 天 TTL）；下一轮第 0 步 `bili_received_replies`（章程必调）入口顺带核对过了 10 分钟宽限窗的条目（每次 ≤5 条，间隔 ≥10 分钟），登录态出网核对（根评论 reply/main cursor 翻页 / 楼中楼 reply/reply），结果由 Python **直接写账本**（`type:'verify'`，`verdict: found/missing/probe-error`，`visible`），核完的移出待核。零工具位、零模型回合。宿主 `lib/verify.js` `shadowbanFrom()` 派生 7 天汇总 + **熔断**（本地今天 ≥2 条不可见 ⇒ `tick` 不再触发自动值班，`state.shadowbanAckAt` 记主人确认时刻）；端点 `POST /api/bili-fenshen/shadowban/ack`。`bili_verify_recent_comments` 保留给手动排查，与旁路共用 `_verify_run`。实验依据 `analysis/2026-10-30-post-reply-verification-probe.md` |
 
 ### 2.6 可观测与控制台
 
@@ -214,7 +214,10 @@ sequenceDiagram
     R->>F: round-end 事件 + 占位报告（缺报告时）
     R->>F: backfillFromReport（解析日报兜底回填 view/skip/接话）
     R->>F: 人设用量 pending → 轮末转正
-    R->>M: 发出评论时写 verify-pending.jsonl（方案 B 自记账）
+    R->>M: 发出评论时写 verify-pending.jsonl（自记账）
+    Note over M,F: 下一轮第 0 步 bili_received_replies 入口旁路核对（方案 D，2026-12-03）
+    M->>M: _verify_sidepass → 核过宽限窗的条目 → 写账本 verify 事件 → 移出待核
+    F->>F: lib/verify.js 派生 shadowban；今天 ≥2 条不可见 ⇒ tick 熔断
     F-->>T: 下一跳重新计算「下一轮」
 ```
 
@@ -308,7 +311,7 @@ flowchart LR
 | ⑬ 收尾 | `index.js:1290-1362` | 写 `round-end`（code/durationMs）；缺 `reply-scan` 补 `note`；缺报告补占位报告 |
 | ⑭ 回填 | `index.js:660` | 解析当日日报补 `view/skip/reply-scan/reply-out(proactive)`，`source:"report"` |
 | ⑮ 用量转正 | `index.js:864` 起 | 人设 pending 用量 → 冷却表闭环（否则 `usedToday` 永远 false） |
-| ⑯ 发后复核 | `bili_reply` → `verify-pending.jsonl` → `bili_verify_recent_comments` | 已按方案 B 落地：发出自记账 + 独立只读探测（登录态、10 分钟宽限窗）；原 90s `verifyRecentSafe` 死桩已删除 |
+| ⑯ 发后复核 | `bili_reply` → `verify-pending.jsonl` →（下一轮）`bili_received_replies` 入口 `_verify_sidepass` → 账本 `verify` → `lib/verify.js` → 概览横幅 / 熔断 | **已闭环（2026-12-03）**：不占工具位、不靠模型；发现滞后一轮。详见 §5.1 发后复核一行 |
 
 ### 4.3 prompt 装配管线（`buildDutyPrompt`，`index.js:952`）
 
@@ -339,7 +342,7 @@ flowchart LR
 ```
 
 - 白名单写进 overlay 的 `BILI_MCP_TOOLS`（`index.js:851`），Python 侧 `mcp_server.py:40` 在**注册期**过滤 ⇒ 名单外的工具在那一轮**不存在**（不是被拒绝，是不可见）。
-- 会话级（非值班轮）MCP 连接不设该变量 ⇒ 全量 34 个工具可用。
+- 会话级（非值班轮）MCP 连接不设该变量 ⇒ 全量 35 个工具可用。
 - `bili_reply` 的硬拦截优先级高于一切：命中去重集合直接拒绝，连 B站 API 都不碰（`mcp_server.py:943`）。
 
 ### 4.5 记账 / 报告 / 回填管线
@@ -386,7 +389,7 @@ flowchart LR
 #### 5.1.3 通用 helper（`:68`）
 - 统一返回格式 `_ok/_err`、凭证读取（`BILI_CRED_FILE` 可覆盖）、标题清洗、图片上传。
 
-#### 5.1.4 工具清单（34 个，实测 `^async def bili_` 计数）
+#### 5.1.4 工具清单（35 个，实测 `^async def bili_` 计数）
 
 | 分组 | 工具 | 行号 |
 |---|---|---|
@@ -395,9 +398,9 @@ flowchart LR
 | 发布（5） | `bili_send_dynamic` / `bili_upload_video` / `bili_upload_video_multi` / `bili_send_opus` / `bili_video_zones` | 1125 / 1185 / 1293 / 1374 / 1417 |
 | 发现（7） | `bili_hot_videos` / `bili_hot_buzzwords` / `bili_weekly_hot` / `bili_rank` / `bili_user_info` / `bili_user_videos` / `bili_followings` | 1462 / 1498 / 1519 / 1542 / 1604 / 1653 / 1944 |
 | 互动（8） | `bili_reply` / `bili_like` / `bili_favorite_lists` / `bili_favorite_content` / `bili_send_message` / `bili_unread_messages` / `bili_received_replies` / `bili_received_at_and_likes` | 923 / 1921 / 1704 / 1742 / 1787 / 1822 / 1840 / 1895 |
-| **值班专用（5）** | `bili_feed` / `bili_ledger_append` / `bili_report_append` / `bili_persona_lore` / `bili_persona_note` | 2107 / 2265 / 2332 / 2558 / 2596 |
+| **值班专用（6）** | `bili_feed` / `bili_ledger_append` / `bili_report_append` / `bili_persona_lore` / `bili_persona_note` / `bili_verify_recent_comments` | 2365 / 2560 / 2622 / 2849 / 2885 / 1159 |
 
-> ⚠️ 根 README 写「29 个工具」、`dsh-plugin/README.md` 写「32 个」，**实测 34 个**（29 基础 + 5 值班/人设）。以本表为准。
+> 实测 **35 个** `@_gated_tool`（29 基础 + 6 值班/人设）。README 徽章/表格与本节已对齐（2026-12-02 复核）；加工具时先 `grep -c '@_gated_tool' mcp_server.py` 再改文档。
 
 #### 5.1.5 质量门 lint（`:652`）
 - 只读 `<家目录>/persona/lint-rules.json`，规则**单一事实来源在 `lib/persona/lint.js`**（JS 侧 `buildLintRules` 导出，Python 侧哑执行）。
@@ -445,11 +448,13 @@ flowchart LR
 - 日志：`appendLogChunk`（`:629`）+ 按 512KB 轮转（`:428`），子进程流用持久解码器（`:1279`）。
 
 #### 5.2.5 调度与自愈
-- `tick`（`:1443`）；`dueNow` 纯逻辑在 `lib/schedule.js:224`。
-- 回复轮询（`:1363`）、心跳自愈（`:1408`）、发后复核桩（`:1427`）。
+- `tick`（`:1443`）；`dueNow` 纯逻辑在 `lib/schedule.js:224`。到点后先查**压审熔断**（`lib/verify.js` `shadowbanFrom`）：今天 ≥2 条评论被核为不可见且在 `state.shadowbanAckAt` 之后 ⇒ 跳过本轮（每天记一行日志）。
+- 回复轮询（`:1363`，8 秒超时 + 1→5→15 分钟退避）、心跳自愈（`:1408`）。
+- **空闲期不做无用功（2026-12-03）**：2 秒文件巡检与账号定时刷新都按「有没有观众」门控（`overviewHub.hasSubscribers()` / `lastViewAt` 1 分钟内 / 值班运行中）。控制台没打开、没在值班 ⇒ 宿主对 B站零请求、零磁盘巡检。账号刷新改为每 30 秒检查一次「有观众且缓存过 5 分钟」，`fetchAccount` 带 8 秒超时。
 
 #### 5.2.6 路由分发（`:1868-2322`）
 - 单条 `prefix` 路由 `/api/bili-fenshen`，内部按 `method + path` 分发（`web.register({kind:'prefix', ...})`，`:2306`）。
+- **单一归属（2026-12-03）**：工厂（`lib/api.js`）拥有的路径不再在 `legacyHandle` 留副本（`POST /run`、`GET /log` 的旧副本已删）；人设工作室 14 条端点整体迁到 `lib/persona-routes.js`（`createPersonaRoutes(deps)`，行为逐字保留，`ROUTE_PATHS` 展开 `PERSONA_ROUTE_PATHS`）。`test/route-ownership.test.js` 用源码级断言守住这两点。
 - 路由清单（index.js 侧，`api.js` 侧见 §5.2.7）：
 
 | 方法 | 路径 | 作用 |
@@ -697,9 +702,8 @@ append-only，一行一事件。`bili_ledger_append` 的必填字段表来自 `m
 
 | 说法 | 代码事实 |
 |---|---|
-| 根 README：「29 个工具」 | 实测 **34** 个（含 5 个值班/人设专用） |
-| `dsh-plugin/README.md`：「32 个」 | 同上，34 |
-| 根 README：「控制台 7 页」 | 当前 **5 页**（实时并入概览、判重表并入活动、人设工作室拆为人设页 3 子页） |
+| 根 README / 插件 README 的工具数 | 2026-12-02 已统一为 **35**（含 6 个值班/人设专用）；根 README 补了缺失的 6 行工具表 |
+| 根 README：「控制台 7 页」 | 已改为 **5 页**（实时并入概览、判重表并入活动、人设工作室拆为人设页 3 子页） |
 | `dsh-plugin/README.md`：「结束 90 秒后宿主复核（对抗压审）」 | `index.js:1427` 的 `verifyRecentSafe` 与 90s 定时器为未接入写入源的死代码桩（全仓 0 处写入 `commentsToVerify`）；原白皮书提议的游客态探测已被实测否定，需转为数据层自记账核验（方案 B） |
 | 人设版本与基线状态 | 活跃卡 `prompts/persona/whale.card.json` 已正式升至 **v4.0.0**（commit `b85145e`）；52,464 条全量语料已入库。待落地事项：`lint.js` 与 `checkup.js` 中的 247 老基线统一迁移至 52k 实测基线、`growth.js` 禁词表放宽定案台词 |
 | venues 剧场分层 | `whale.card.json` 中配置了普通区/生态区/AI话题区三档，但目前代码中消费方为 0，实际字数闸门仍由全局 `maxChars=100` 决定（整改方案详见 `PLAN-2026-10-30-REMEDIATION`） |

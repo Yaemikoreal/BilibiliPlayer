@@ -36,7 +36,9 @@ node test/client.smoke.mjs
 .venv/Scripts/python.exe mcp_server.py          # Windows
 ```
 
-Python 侧没有单元测试，CI 只做 `py_compile` + 全量 AST 解析；插件侧才有测试套件。会真实出网写 B 站的操作（登录、评论、投稿）不要写进自动测试。
+Python 侧的离线单测住在插件测试里（`test/mcp-write-paths.test.js`、`persona.lint*.test.js`、`persona.lore-tool.test.js` 会 spawn Python 跑探针）；CI 会安装 `requirements.txt` 并设 `BILI_PYTHON`，所以它们**在 CI 上必须真的执行**，不能 skip。CI 的 Python job 仍只做 `py_compile` + AST 解析。会真实出网写 B 站的操作（登录、评论、投稿）不要写进自动测试。
+
+发后复核（2026-12-03 方案 D）：`bili_received_replies` 入口 `_verify_sidepass` 旁路核对 → 账本 `type:'verify'` → `lib/verify.js` 派生熔断。改这条链时三处一起看。
 
 ## 架构
 
@@ -58,9 +60,11 @@ Python 侧没有单元测试，CI 只做 `py_compile` + 全量 AST 解析；插�
 
 | 文件 | 职责 | 不该做 |
 |---|---|---|
-| `index.js` | Host：`apply(ctx, config)` 装配、调度 tick、`runDuty` 拉起 headless 值班轮、overlay 生成、账本/报告落盘、`/api/bili-fenshen/*` 路由、3 个宿主工具 | 不直接出网写 B 站 |
+| `index.js` | Host：`apply(ctx, config)` 装配、调度 tick、`runDuty` 拉起 headless 值班轮、overlay 生成、账本/报告落盘、`/api/bili-fenshen/*` 路由（工厂 `lib/api.js` + 人设端点 `lib/persona-routes.js` + legacy `/status` `/report` `/login/*` `/cred`） | 不直接出网写 B 站 |
 | `client.js` | Client：5 页控制台（概览/活动/日报/人设/设置），数据全部来自本机 API | 不持有业务状态 |
-| `lib/*.js` | 纯逻辑（账本、排班、聚合、人设、路由工厂、诊断……），`node --test` 覆盖 | 不做 UI、不产生副作用 |
+| `lib/*.js` | 纯逻辑（账本、排班、聚合、人设、路由工厂、发后复核口径 `verify.js`、诊断……），`node --test` 覆盖 | 不做 UI、不产生副作用 |
+
+路由单一归属：工厂拥有的路径不在 `legacyHandle` 留副本、人设端点只在 `lib/persona-routes.js` —— `test/route-ownership.test.js` 守着。空闲期（没人看控制台、没在值班）宿主不做磁盘巡检、不出网，改动定时器时保持这个门控。
 
 关键机制：
 

@@ -15,7 +15,8 @@
 > 宿主规范见 [2026-10-27-dsh-ui-conformance.md](../docs/analysis/2026-10-27-dsh-ui-conformance.md)。
 > 本文件保留为 V2 交互模型（显式保存、生命周期）的历史依据。
 
-配套演示稿：[console-demo.html](./console-demo.html)（V2：显式保存键 + 完整生命周期可视化；数据为 2026-10-22 当日实测值）。
+配套演示稿 `console-demo.html`（V2）已于 2026-12-03 删除：静态演示稿与真实 `client.js` 必然漂移，
+现在看界面请用真实渲染管线 `node scripts/snapshot-console.mjs --out docs/demo/shots --theme both`（读的是真 `client.js` + 宿主真实主题 CSS）。
 
 **V1 → V2（响应评审意见）**：① 设置从「即时保存」改为**显式保存键**（每卡 [保存]/[重置] + 脏标记 + 全部保存）；② 新增**「活动 · 生命周期」为一等公民 tab**：看过/点赞/评论/收到的回复/跟进/分享按视频串成完整链路。
 

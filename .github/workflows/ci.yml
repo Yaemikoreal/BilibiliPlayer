@@ -48,9 +48,22 @@ jobs:
     defaults:
       run:
         working-directory: dsh-plugin
+    env:
+      # ⭐ 2026-12-03：test/ 下有 4 个文件会 spawn Python 跑离线探针（账本校验、判重硬拦截、
+      #    verify-pending TTL、lint 门 / lore / note 的 Python 侧）。以前 CI 不装依赖，它们找不到
+      #    「装了 bilibili_api + mcp 的解释器」就整体 skip —— 无人值守的保命逻辑在 CI 上一次都没跑过。
+      BILI_PYTHON: python3
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies (for Python-probe tests)
+        run: pip install -r ../requirements.txt
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -58,4 +71,12 @@ jobs:
           node-version: "20"
 
       - name: Run node --test
-        run: npm test
+        run: node --test test/*.test.js 2>&1 | tee /tmp/test.log
+
+      - name: Guard: Python-probe tests must not be skipped
+        run: |
+          if grep -Eq '^# skipped [1-9]' /tmp/test.log; then
+            echo "::error::有测试被 skip（多半是 Python 探针没找到解释器）"
+            grep -E '# SKIP' /tmp/test.log | head -20 || true
+            exit 1
+          fi
