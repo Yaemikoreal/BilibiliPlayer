@@ -1,23 +1,22 @@
 /**
- * dsh-bili-fenshen —— Client 半部（单文件控制台 · v4）
+ * dsh-bili-fenshen —— Client 半部（单文件控制台 · v5）
  *
  * 注册：sidebar.panellist（图标）+ main（控制台页面）+ settings.section（瘦身版）
  * 结构：
  *   §0 常量 / 文案
- *   §1 CSS（宿主 --dsw-* token 映射 + bf- 组件样式；只两档卡片材质、两档导航）
+ *   §1 CSS（宿主 --dsw-* token 映射 + bf- 组件样式；V5 增量块在末尾）
  *   §2 数据层（apiGet/apiPost/apiPut · usePoll · useRealtime · useLive · useElapsed · 格式化）
- *   §3 基础组件（PageHeader/Pill/Tag/Card/Row/…/DiagnosePanel/LoginModal）
- *   §4 活动（StageRail/ReplyThread/ActivityCard/Markdown/SeenView/ActivityPage）
- *   §5 日报（ReportsPage）
- *   §6 人设（PersonaPage：3 子页签）
- *   §7 设置（SettingsPage：3 组 + ConfigPane + LogPane）
- *   §8 概览（OverviewPage：状态条/今日产出/接话/运行详情/配额/存在感/人设+健康）
- *   §9 页面壳（ConsolePage：5 页签）
+ *   §3 基础组件（Icon/Freshness/Btn/Tag/Pill/Card/Row/…/DiagnosePanel/LoginModal/ConfirmModal）
+ *   §4 记录（活动 + 日报：VideoRow/RoundGroup/ReportsView/RecordsPage）
+ *   §5 配置（人设 + 设置：ConfigPane/LogPane/PersonaSection）
+ *   §6 今日（一屏工作台：collectAlerts/RunBar/LivePanel/TodayPage）
+ *   §9 页面壳（ConsoleHeader/ConfigPage/ConsolePage：3 页签）
  *   §10 注册
  *
- * 设计定稿：docs/analysis/2026-10-28-design-v4.md
+ * 设计定稿：docs/analysis/2026-12-04-console-v5-redesign.md（稿：docs/demo/console-v5-demo.html）
+ *           v4 依据：docs/analysis/2026-10-28-design-v4.md
  * 约束：不 require 任何 @deepseek-ai/dsh-client-* 包；只读宿主 --dsw-* token，不自造 hex（B 站粉/蓝仅图标/头像）。
- * 兼容：新字段全部 ??/|| 兜住；老 /overview 字段仍在；SSE 不可用时降级轮询。
+ * 兼容：新字段全部 ??/|| 兜住；老 initialTab id 走 TAB_ALIAS；SSE 不可用时降级轮询。
  */
 window.__ModuleLoader__.load({
   id: 'dsh-bili-fenshen',
@@ -48,26 +47,34 @@ window.__ModuleLoader__.load({
     const LIVE_KIND_CN = { host: '宿主', tool: '工具', reasoning: '推理', error: '错误', text: '输出', state: '状态' }
     const DIAG_ICON = { pass: '✓', warn: '!', fail: '✗' }
 
-    /** 一级页签（v4：7 → 5）。live / seen 已降级为页内块，不再是页签。 */
+    /** 一级页签（v5，2026-12-04：5 → 3，owner 拍板按 demo 落地）。
+     *  活动 + 日报 → 记录；人设 + 设置 → 配置；live / seen / overview 等旧 id 走 TAB_ALIAS 兼容。 */
     const TABS = [
-      ['overview', '概览'],
-      ['activity', '活动'],
-      ['reports', '日报'],
-      ['persona', '人设'],
-      ['settings', '设置'],
+      ['today', '今日'],
+      ['records', '记录'],
+      ['config', '配置'],
     ]
-    /** 旧 props.initialTab 兼容（渲染冒烟与外部深链可能还在用） */
-    const TAB_ALIAS = { live: 'overview', seen: 'activity' }
-
-    const PAGE_TITLE = { overview: '概览', activity: '活动', reports: '日报', persona: '人设', settings: '设置' }
-    const PAGE_INTRO = {
-      overview: T.subtitle,
-      activity: '它看过什么、说过什么；每条视频从刷到到跟进回复的链路都在这里。',
-      reports: '每一轮的过程记录：日报、月度归档与 headless overlay。',
-      persona: '这个号是谁、说话像不像它；换预设、改素材、看编译质量。',
-      settings: '怎么调它：节奏、配额、内容源、禁令、模型与运行环境。',
+    /** 旧 props.initialTab 兼容（渲染冒烟、截图夹具、外部深链可能还在用旧 id） */
+    const TAB_ALIAS = {
+      live: 'today', overview: 'today',
+      activity: 'records', seen: 'records', reports: 'records',
+      persona: 'config', settings: 'config',
     }
-
+    const PAGE_TITLE = { today: '今日', records: '记录', config: '配置' }
+    /** 一句话介绍：v5 不再占页头，挂在页签的悬停提示上 */
+    const PAGE_INTRO = {
+      today: '它今天怎么样：有没有要管的、说了什么、下一轮什么时候',
+      records: '它看过什么、说过什么；每一轮的过程与报告都在这里',
+      config: '它是谁、怎么跑：节奏、配额、内容、人设、模型与环境',
+    }
+    /** 记录页两个视图（v4 的「生命周期 / 时间线 / 判重表」+ 独立日报页收成这两个） */
+    const REC_VIEWS = [['feed', '动态'], ['reports', '报告']]
+    /** 配置页左侧 5 组（v4 的「设置 3 子页签」+「人设页」合并而来） */
+    const CFG_SECTIONS = [
+      ['rhythm', '值班节奏'], ['quota', '配额'], ['content', '内容与禁令'],
+      ['persona', '人设'], ['env', '模型与环境'],
+    ]
+    const CFG_ALIAS = { rules: 'rhythm', settings: 'rhythm' }
     /* ═══════════════════════ §1 CSS ═══════════════════════
      * token 全部来自宿主（--dsw-*），切成局部变量使用。
      * 白名单（宿主规范）：字号 11/12/13/14/16/18/20/24；行高 14/18/20/22/24/26/28/32；
@@ -171,6 +178,9 @@ window.__ModuleLoader__.load({
       .bf-card-foot{display:flex;align-items:center;gap:8px;margin-top:12px;padding-top:12px;
         border-top:.5px solid var(--border-l2);flex-wrap:wrap}
       .bf-card-foot .bf-note{margin-right:auto}
+      /* 内容少的卡让脚注贴底（2026-12-03）：「最近一条」只有一行时，脚注不再悬在半空 */
+      .bf-card-col{display:flex;flex-direction:column}
+      .bf-card-col>.bf-card-foot{margin-top:auto;padding-top:12px}
       .bf-scard{border:.5px solid var(--settings-card-stroke);border-radius:20px;
         background:var(--settings-card-fill);padding:16px 18px}
       .bf-scard+.bf-scard{margin-top:10px}
@@ -188,6 +198,14 @@ window.__ModuleLoader__.load({
         transition:background var(--dur) var(--ease),border-color var(--dur) var(--ease),opacity var(--dur) var(--ease)}
       .bf-btn:hover:not(:disabled){background:var(--interactive-hover)}
       .bf-btn:active:not(:disabled){background:var(--interactive-active)}
+      /* ── 文字链接：全站唯一一条基础规则（无边框、12px、业务色）
+       * 按钮型文字链接在非 tap 元素里若按 UA 默认的 inline 排，padding/对齐会和旁边文本对不上，
+       * 所以统一 inline-flex + 28px 高；负边距让视觉位置仍贴原处，只把点击区做大。
+       * 特例（摘要行右侧按钮）由 .bf-rsum>.bf-link 等收口，别在这里加条件。 */
+      .bf-link{display:inline-flex;align-items:center;gap:4px;flex:none;min-height:28px;padding:0 4px;margin:0 -4px;
+        border:0;border-radius:8px;background:transparent;text-decoration:none;cursor:pointer;
+        color:var(--business);font-size:12px;line-height:18px}
+      .bf-link:hover{text-decoration:underline}
       .bf-btn.primary{background:var(--brand-primary);color:var(--primary-fg);border-color:transparent}
       .bf-btn.primary:hover:not(:disabled){background:var(--brand-hover)}
       .bf-btn.ghost{border-color:transparent;color:var(--label-secondary)}
@@ -210,8 +228,9 @@ window.__ModuleLoader__.load({
       .bf-switch[aria-checked="true"]{background:var(--brand-primary)}
       .bf-switch[aria-checked="true"]::after{transform:translateX(16px);background:var(--primary-fg)}
       .bf-switch:disabled{opacity:.5;cursor:default}
+      /* 高度 34 = 与 .bf-input / .bf-select 同高（配置行右列只有这三类控件，必须对齐） */
       .bf-num{display:inline-flex;align-items:center;border:.5px solid var(--border-l4);border-radius:12px;
-        overflow:hidden;background:var(--input);height:34px}
+        overflow:hidden;background:transparent;height:34px;box-sizing:border-box}
       .bf-num button{width:28px;height:100%;border:0;background:transparent;color:var(--label-secondary);
         cursor:pointer;font-size:14px;line-height:20px}
       .bf-num button:hover{background:var(--interactive-hover);color:var(--label-primary)}
@@ -229,8 +248,10 @@ window.__ModuleLoader__.load({
       .bf-searchwrap{position:relative;display:flex;align-items:center}
       .bf-searchwrap .bf-search-icon{position:absolute;left:11px;color:var(--label-tertiary);pointer-events:none;
         font-size:11px;line-height:14px}
-      .bf-searchwrap .bf-search{height:36px;padding:0 34px 0 32px;background:var(--bg-layer-1);width:100%}
-      .bf-searchwrap .bf-search:focus-visible{box-shadow:0 0 0 2px color-mix(in srgb, var(--business) 18%, transparent)}
+      /* 外层 wrap 不画边框，边框只给 input：否则外层限宽 260 时会出现「框套框」 */
+      .bf-searchwrap .bf-search{height:34px;padding:0 12px 0 32px;background:var(--input);width:100%;
+        border:.5px solid var(--border-l4);border-radius:12px}
+      .bf-searchwrap .bf-search:focus-visible{border-color:var(--business);box-shadow:0 0 0 2px color-mix(in srgb, var(--business) 18%, transparent)}
       .bf-console textarea{width:100%;min-height:76px;resize:vertical;padding:8px 12px;border-radius:12px;
         border:.5px solid var(--border-l4);background:var(--input);color:var(--label-primary);
         font-family:inherit;font-size:13px;line-height:20px;outline:none}
@@ -248,8 +269,8 @@ window.__ModuleLoader__.load({
       .bf-dot.err{background:var(--error)}
       .bf-dot.off{background:var(--idle)}
       .bf-tag{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border:0;border-radius:999px;
-        corner-shape:round;font-size:11px;line-height:17px;font-weight:500;flex:0 0 auto;
-        color:var(--label-tertiary);background:var(--bg-module-platform)}
+        corner-shape:round;font-size:12px;line-height:18px;font-weight:400;flex:0 0 auto;
+        color:var(--label-secondary);background:var(--bg-layer-2)}
       .bf-tag.cmt{background:var(--biz-0);color:var(--business)}
       .bf-tag.rep{background:var(--ok-0);color:var(--success)}
       .bf-tag.warn{background:var(--warn-0);color:var(--warn)}
@@ -387,11 +408,10 @@ window.__ModuleLoader__.load({
       .bf-dyn{font-size:12px;line-height:18px;color:var(--label-secondary);margin:8px 0 0}
       .bf-act-foot{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:12px;line-height:18px;
         color:var(--label-tertiary);flex-wrap:wrap}
-      .bf-link{color:var(--business);text-decoration:none;cursor:pointer;font-size:12px;line-height:18px}
-      .bf-link:hover{text-decoration:underline}
-      details.bf-group{margin-top:10px}
-      details.bf-group>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;
-        padding:8px 10px;border-radius:8px;color:var(--label-secondary);font-size:12px;line-height:18px;
+      details.bf-group{margin-top:2px}
+      /* display:flex 会让 summary 的裸文本与外层 span 各自成块，标签被挤到下一行 —— 用 inline-flex 保持一行 */
+      details.bf-group>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-height:36px;
+        white-space:nowrap;padding:4px 10px;border-radius:8px;color:var(--label-secondary);font-size:12px;line-height:18px;
         transition:background var(--dur) var(--ease)}
       details.bf-group>summary::-webkit-details-marker{display:none}
       details.bf-group>summary::after{content:"›";margin-left:auto;color:var(--label-caption);
@@ -475,6 +495,10 @@ window.__ModuleLoader__.load({
         color:var(--label-secondary);white-space:pre-wrap;overflow:auto;
         --dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2)}
 
+      .bf-md table{border-collapse:collapse;width:100%;margin:6px 0 12px;font-size:13px;line-height:20px}
+      .bf-md th,.bf-md td{padding:6px 8px;border-bottom:.5px solid var(--border-l2);text-align:left;vertical-align:top}
+      .bf-md th{color:var(--label-primary);font-weight:500}
+
       /* ── 人设 ── */
       .bf-pf-budget{display:grid;grid-template-columns:96px minmax(0,1fr) 72px;gap:10px;align-items:center;
         padding:4px 0}
@@ -514,10 +538,10 @@ window.__ModuleLoader__.load({
         font-variant-numeric:tabular-nums}
       .bf-acct-stat-k{font-size:11px;line-height:16px;color:var(--label-caption)}
 
-      /* ── 设置（行式：label+说明左，控件右，行高 60） ── */
+      /* ── 设置（行式：label+说明左，控件右；v5 行高压到 44，一屏放得下） ── */
       .bf-config{display:flex;flex-direction:column;gap:10px}
       .bf-group-title{font-size:14px;line-height:20px;font-weight:500;margin:0 0 4px;color:var(--label-primary)}
-      .bf-row{display:flex;align-items:flex-start;gap:16px;min-height:60px;padding:12px 0;
+      .bf-row{display:flex;align-items:center;gap:16px;min-height:44px;padding:6px 0;
         border-top:.5px solid var(--border-l2)}
       .bf-row:first-of-type{border-top:0}
       .bf-row-main{flex:1;min-width:0}
@@ -538,8 +562,10 @@ window.__ModuleLoader__.load({
       .bf-row.wide{flex-direction:column;align-items:stretch;gap:8px}
       .bf-row.wide .bf-row-main{flex:0 0 auto;min-width:0}
       .bf-row.wide .bf-row-ctl{width:100%;max-width:100%;justify-content:flex-start;flex-wrap:wrap}
-      .bf-savebar{position:sticky;bottom:12px;z-index:5;display:flex;align-items:center;gap:10px;flex-wrap:wrap;
-        padding:10px 14px;border:.5px solid var(--border-l2);border-radius:12px;background:var(--bg-layer-1);
+      /* 2026-12-03：只在「有未保存改动 / 刚保存失败」时吸底；平时就是页尾的一行，不盖住设置行 */
+      .bf-savebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+        padding:10px 14px;border:.5px solid var(--border-l2);border-radius:12px;background:var(--bg-layer-1)}
+      .bf-savebar.bf-savebar-sticky{position:sticky;bottom:12px;z-index:5;
         box-shadow:var(--dsw-elevation-soft,0 2px 8px rgba(0,0,0,.08))}
       .bf-savebar .bf-note{margin-right:auto}
       .bf-savebar-dot{width:6px;height:6px;border-radius:50%;corner-shape:round;background:var(--warn);flex:0 0 6px}
@@ -592,8 +618,9 @@ window.__ModuleLoader__.load({
       .bf-diag-empty{font-size:12px;line-height:18px;color:var(--label-tertiary)}
 
       /* ── 存在感 / 健康 ── */
-      .bf-spark{display:flex;gap:8px;padding-top:4px}
-      .bf-spark-col{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end}
+      /* 固定 7 列：天数不足 7 时柱子不撑满整行（缺的天留白），一根柱子就是一天 */
+      .bf-spark{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;padding-top:4px}
+      .bf-spark-col{min-width:0;display:flex;flex-direction:column;justify-content:flex-end}
       .bf-spark-bars{height:48px;display:flex;align-items:flex-end;gap:2px}
       .bf-spark-b{flex:1;border-radius:4px 4px 0 0;background:var(--business);opacity:.85;min-height:2px}
       .bf-spark-l{font-size:11px;line-height:14px;color:var(--label-caption);text-align:center;margin-top:4px;
@@ -612,9 +639,11 @@ window.__ModuleLoader__.load({
       .bf-empty-title{margin:0 0 4px;font-size:14px;line-height:22px;font-weight:500;color:var(--label-secondary)}
       .bf-empty-actions{display:flex;gap:8px;justify-content:center;margin-top:12px;flex-wrap:wrap}
       .bf-banner{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;border:0;
-        font-size:12px;line-height:18px;color:var(--label-secondary)}
+        font-size:12px;line-height:18px;color:var(--label-secondary);animation:bf-banner-in var(--dur) var(--ease)}
       .bf-banner.warn{background:var(--warn-3)}
+      .bf-banner.ok{background:var(--ok-0)}
       .bf-banner.error{background:var(--err-0);border-radius:16px;padding:8px 10px;color:var(--error)}
+      @keyframes bf-banner-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
       .bf-banner .bf-sp{flex:1}
       .bf-inline-err{font-size:12px;line-height:18px;color:var(--error)}
 
@@ -625,12 +654,225 @@ window.__ModuleLoader__.load({
       .bf-modal{width:min(380px,100%);max-height:100%;overflow:auto;border:0;text-align:left;
         border-radius:28px;background:var(--bg-layer-2);
         box-shadow:var(--dsw-elevation-prominent,0 12px 40px rgba(0,0,0,.22));padding:0 0 24px}
-      .bf-modal-title{padding:22px 14px 12px 24px;font-size:16px;line-height:24px;font-weight:500;
+      .bf-modal-title{padding:22px 24px 4px;font-size:16px;line-height:24px;font-weight:500;
         color:var(--label-primary)}
       .bf-modal img{width:220px;height:220px;margin:0 24px;border:0;border-radius:16px;
         background:var(--bg-layer-3);display:block}
-      .bf-modal-state{padding:0 24px;margin:16px 0 0;font-size:14px;line-height:22px;color:var(--label-primary)}
-      .bf-modal-actions{display:flex;gap:8px;justify-content:flex-end;padding:0 24px;margin-top:20px}
+      .bf-modal-state{padding:0 24px;margin:12px 0 0;font-size:14px;line-height:22px;color:var(--label-primary)}
+      /* ⚠️ 这行曾经缺失：bf-modal-actions 没有任何样式，按钮变成行内流式排布、贴着弹窗底边；
+         auto 边距也没地方生效（左对齐 → 右对齐）。 */
+      .bf-modal-actions{display:flex;justify-content:flex-end;gap:8px;margin:20px 24px 0}
+
+
+      /* ═══════════ V5（2026-12-04）：吸顶栏 / 工作台 / 记录 / 配置 ═══════════
+       * 设计稿：docs/demo/console-v5-demo.html；方案：docs/analysis/2026-12-04-console-v5-redesign.md
+       * 守宿主规范白名单：字号 11/12/13/14/16/18/24，行高 14/18/20/22/24/26/28/32，圆角 4/8/12/16/28/999，控件高 24/28/32/34/36。 */
+      .bf-page.bf-page-v5{gap:0;padding-bottom:72px}
+      .bf-page-v5>.bf-pagemain{padding-top:16px}
+      .bf-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;
+        clip:rect(0 0 0 0);white-space:nowrap;border:0}
+
+      /* ── 吸顶栏：页签 + 运行状态 + 账号 + 唯一主操作 ── */
+      .bf-hd{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:16px;height:56px;
+        margin:0 calc(clamp(24px,4vw,48px) * -1);padding:0 clamp(24px,4vw,48px);
+        background:color-mix(in srgb,var(--bg-base) 92%,transparent);backdrop-filter:blur(10px);
+        border-bottom:.5px solid var(--border-l2)}
+      .bf-hd .bf-tabs{border-bottom:0;overflow:visible;gap:22px}
+      .bf-hd .bf-tabs button{height:56px;padding:0 1px}
+      .bf-hd .bf-tabs button[aria-selected="true"]::after,.bf-hd .bf-tabs button:focus-visible::after{bottom:-1px}
+      /* 顶栏右侧永不收缩：主操作「跑一轮 / 中止」比账号名重要，窄屏丢的是账号名不是按钮 */
+      .bf-hdr{margin-left:auto;display:flex;align-items:center;gap:8px;min-width:0;flex:none}
+      .bf-hdr>.bf-btn{flex:none;white-space:nowrap}
+      .bf-hdst{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:18px;
+        color:var(--label-tertiary);white-space:nowrap}
+      .bf-vr{flex:none;width:1px;height:16px;background:var(--border-l3)}
+      .bf-acct{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 8px 0 4px;border:0;
+        border-radius:999px;background:transparent;color:var(--label-primary);font:inherit;font-size:13px;
+        line-height:20px;cursor:pointer;white-space:nowrap;max-width:180px}
+      .bf-acct:hover{background:var(--interactive-hover)}
+      .bf-acct>span:not(.bf-avatar):not(.bf-tag){overflow:hidden;text-overflow:ellipsis}
+      .bf-avatar.sm{width:22px;height:22px;flex-basis:22px;font-size:11px;font-weight:500}
+      /* 中小屏：先丢次要信息（状态文字 / 竖线 / 账号名），保住主操作「跑一轮」不被挤出可视区 */
+      @media (max-width:900px){
+        .bf-hdst,.bf-vr{display:none}
+        .bf-acct .bf-acct-name{display:none}
+        .bf-acct{max-width:none}
+      }
+      @media (max-width:680px){
+        .bf-hd{margin:0 -16px;padding:0 16px;gap:8px}
+        .bf-hd .bf-tabs{gap:14px}
+        /* 极窄屏：只留「页签 + 头像 + 主操作」，刷新与等级让位 */
+        .bf-hdr>.bf-iconbtn,.bf-acct .bf-lv{display:none}
+      }
+
+      /* ── 提示卡 / 一切正常 ── */
+      .bf-alerts{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
+      .bf-alert{display:flex;align-items:center;gap:12px;padding:10px 12px 10px 14px;border-radius:12px;
+        border:.5px solid transparent;animation:bf-banner-in var(--dur) var(--ease)}
+      .bf-alert>div{flex:1;min-width:0}
+      .bf-alert-t{display:block;font-size:13px;line-height:20px;font-weight:500;color:var(--label-primary)}
+      .bf-alert-s{display:block;font-size:12px;line-height:18px;color:var(--label-secondary)}
+      .bf-alert.warn{background:color-mix(in srgb,var(--warn) 9%,var(--bg-base));
+        border-color:color-mix(in srgb,var(--warn) 28%,transparent)}
+      .bf-alert.error{background:color-mix(in srgb,var(--error) 7%,var(--bg-base));
+        border-color:color-mix(in srgb,var(--error) 28%,transparent)}
+      .bf-alert .bf-btn{flex:none}
+      .bf-allclear{display:flex;align-items:center;gap:8px;margin:-4px 0 16px;font-size:12px;line-height:18px;
+        color:var(--label-tertiary);font-variant-numeric:tabular-nums}
+      .bf-allclear.warn{color:var(--warn)}
+
+      /* ── 运行条（吸顶）+ 实时流 ── */
+      .bf-runbar{position:sticky;top:56px;z-index:19;display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+        min-height:48px;margin:0 0 16px;padding:6px 0;background:var(--bg-base);
+        border-bottom:.5px solid var(--border-l2)}
+      .bf-phase{display:flex;align-items:center;gap:6px;margin:0;padding:0;list-style:none}
+      .bf-phase li{display:inline-flex;align-items:center;gap:6px;padding:0 6px;font-size:12px;line-height:18px;
+        color:var(--label-caption)}
+      .bf-phase li::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--bg-layer-3)}
+      .bf-phase li.done{color:var(--label-secondary)}
+      .bf-phase li.done::before{background:var(--business)}
+      .bf-phase li.cur{color:var(--label-primary);font-weight:500}
+      .bf-phase li.cur::before{background:var(--business);
+        box-shadow:0 0 0 3px color-mix(in srgb,var(--business) 22%,transparent)}
+      .bf-live-panel{margin-bottom:20px}
+      .bf-live-h{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+      .bf-live-h .bf-note{margin-right:4px}
+      .bf-live-empty{font-family:inherit;font-size:13px;line-height:20px;color:var(--label-tertiary);
+        padding:24px 12px;text-align:center}
+
+      /* ── 今日：工作台 ── */
+      .bf-wb{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;align-items:start}
+      .bf-secs{display:flex;flex-direction:column;gap:24px;min-width:0}
+      .bf-sech{display:flex;align-items:baseline;gap:8px;min-height:20px;margin-bottom:10px}
+      .bf-sech-t{font-size:14px;line-height:20px;font-weight:500;color:var(--label-primary)}
+      .bf-nums{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+      .bf-tcell{min-width:0}
+      .bf-tcell-v{font-size:24px;line-height:28px;font-weight:500;color:var(--label-primary);
+        font-variant-numeric:tabular-nums;white-space:nowrap}
+      .bf-tcell-v small{font-size:12px;font-weight:400;color:var(--label-tertiary);margin-left:2px}
+      .bf-tcell-l{font-size:12px;line-height:18px;color:var(--label-secondary);margin-top:2px;white-space:nowrap;
+        overflow:hidden;text-overflow:ellipsis}
+      .bf-said{display:flex;flex-direction:column}
+      .bf-said-r{display:flex;flex-direction:column;gap:2px;width:100%;padding:10px 8px;margin:0 -8px;border:0;
+        border-top:.5px solid var(--border-l2);border-radius:12px;background:transparent;color:inherit;
+        font:inherit;text-align:left;cursor:pointer;transition:background var(--dur) var(--ease)}
+      .bf-said-r:first-child{border-top:0}
+      .bf-said-r:hover:not(:disabled){background:var(--interactive-hover)}
+      .bf-said-r:disabled{cursor:default}
+      .bf-said-t{font-size:14px;line-height:22px;color:var(--label-primary);overflow-wrap:anywhere}
+      .bf-said-m{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;line-height:18px;
+        color:var(--label-tertiary)}
+      .bf-said-m .ti{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:320px;color:var(--label-secondary)}
+      .bf-said-m .t{color:var(--label-caption);font-variant-numeric:tabular-nums}
+      .bf-sidecard{border:.5px solid var(--border-l2);border-radius:16px;background:var(--bg-layer-2);padding:4px 16px}
+      .bf-scsec{padding:12px 0;border-top:.5px solid var(--border-l2)}
+      .bf-scsec:first-child{border-top:0}
+      .bf-sch{display:flex;align-items:center;gap:8px;font-size:12px;line-height:18px;color:var(--label-tertiary)}
+      .bf-scv{font-size:16px;line-height:24px;font-weight:500;color:var(--label-primary);margin-top:2px;
+        font-variant-numeric:tabular-nums}
+      .bf-scs{font-size:12px;line-height:18px;color:var(--label-secondary);font-variant-numeric:tabular-nums}
+      .bf-sidecard .bf-spark{padding-top:8px}
+      .bf-skel{border-radius:12px;background:var(--interactive-hover);animation:bf-skel 1.4s ease-in-out infinite}
+      @keyframes bf-skel{0%,100%{opacity:1}50%{opacity:.55}}
+      /* 窄屏：单列工作台；数字带最多 3 列，再窄保持「数字/上限」不折行 */
+      @media (max-width:820px){.bf-wb{grid-template-columns:1fr}.bf-nums{grid-template-columns:repeat(3,minmax(0,1fr))}}
+      @media (max-width:480px){.bf-nums{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px}
+        .bf-tcell-v{font-size:20px;line-height:26px}}
+
+      /* ── 记录：一轮一组，一条视频一行 ── */
+      .bf-rowc{display:inline-flex;align-items:center;gap:4px;flex:none}
+      .bf-v[data-open="true"]>.bf-vsum .bf-chev,.bf-round[data-open="true"]>.bf-rsum .bf-chev{transform:rotate(90deg)}
+      .bf-rsum{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:8px 14px;border:0;
+        border-radius:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;
+        transition:background var(--dur) var(--ease)}
+      .bf-rsum:hover{background:var(--interactive-hover)}
+      .bf-rsum:focus-visible{outline-offset:-2px}
+      .bf-rtime{flex:none;white-space:nowrap;font-size:13px;line-height:20px;font-weight:500;color:var(--label-primary);
+        font-variant-numeric:tabular-nums}
+      /* 摘要行 / 按钮行里的文字链接不吃行内负边距，免得贴边越界 */
+      .bf-rsum>.bf-link,.bf-sch>.bf-link,.bf-vfoot>.bf-link{margin:0}
+      .bf-rmeta{font-size:12px;line-height:18px;color:var(--label-tertiary);font-variant-numeric:tabular-nums;
+        overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .bf-round{border:.5px solid var(--border-l2);border-radius:16px;background:var(--bg-layer-1)}
+      .bf-round+.bf-round{margin-top:8px}
+      .bf-round>summary{list-style:none}
+      .bf-round>summary::-webkit-details-marker{display:none}
+      .bf-vsum{display:flex;align-items:center;gap:8px;width:100%;padding:8px 14px;border:0;background:transparent;
+        color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background var(--dur) var(--ease)}
+      .bf-vsum:hover{background:var(--interactive-hover)}
+      .bf-vsum:focus-visible{outline-offset:-2px}
+      .bf-vtitle{flex:1;min-width:0;font-size:14px;line-height:20px;color:var(--label-primary);
+        overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .bf-vmeta{padding:0 14px 8px 34px;margin-top:-4px;font-size:12px;line-height:18px;color:var(--label-tertiary)}
+      .bf-vbody{padding:2px 14px 14px 34px}
+      .bf-msg{display:flex;gap:8px;align-items:baseline;padding:2px 0}
+      .bf-msg-who{flex:0 0 44px;font-size:12px;line-height:18px;font-weight:500;color:var(--label-tertiary)}
+      .bf-msg.mine .bf-msg-who{color:var(--business)}
+      .bf-msg-t{flex:1;min-width:0;font-size:14px;line-height:22px;color:var(--label-primary);overflow-wrap:anywhere}
+      .bf-msg-time{flex:none;font-size:11px;line-height:14px;color:var(--label-caption);font-variant-numeric:tabular-nums}
+      .bf-msg .bf-tag{transform:translateY(2px)}
+      .bf-scan-note{margin:2px 0 4px 52px;font-size:12px;line-height:18px;color:var(--label-tertiary)}
+      .bf-vfoot{display:flex;align-items:center;gap:12px;margin-top:8px}
+      .bf-vtech{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px;padding:8px 10px;border-radius:8px;
+        background:var(--bg-layer-2);font-family:var(--font-code);font-size:11px;line-height:14px;
+        color:var(--label-tertiary)}
+      .bf-skiptoggle{margin:6px 14px 6px 34px}
+      .bf-skiplist{margin:0 14px 12px 34px;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px}
+      .bf-skiplist li{display:flex;gap:8px;font-size:12px;line-height:18px;color:var(--label-tertiary)}
+      .bf-skiplist .t{color:var(--label-secondary)}
+
+      /* ── 配置：左侧 5 组常驻 ── */
+      .bf-cfg{display:grid;grid-template-columns:176px minmax(0,1fr);gap:24px;align-items:start}
+      .bf-cfgnav{position:sticky;top:72px;display:flex;flex-direction:column;gap:2px}
+      .bf-cfgnav button{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;
+        border:0;border-radius:8px;background:transparent;color:var(--label-secondary);font:inherit;text-align:left;
+        cursor:pointer;transition:background var(--dur) var(--ease)}
+      .bf-cfgnav button:hover{background:var(--interactive-hover);color:var(--label-primary)}
+      .bf-cfgnav button[aria-current="true"]{background:var(--bg-layer-2);color:var(--label-primary);font-weight:500}
+      .bf-cfgnav .bf-dirty-n{font-size:11px;line-height:14px;color:var(--warn);font-weight:500}
+      .bf-cfgtip{margin:14px 10px 0;font-size:12px;line-height:18px;color:var(--label-caption)}
+      @media (max-width:820px){.bf-cfg{grid-template-columns:1fr}.bf-cfgnav{position:static;flex-direction:row;flex-wrap:wrap}}
+      /* 行式设置：行高 60 → 44（v5）。说明文字压到一行，默认值已安全的组折叠成一行摘要。 */
+      .bf-row{min-height:44px;padding:8px 0;align-items:center}
+      .bf-row.bf-row-wide{align-items:stretch}
+      details.bf-fold{border:.5px solid var(--settings-card-stroke);border-radius:20px;background:var(--settings-card-fill)}
+      details.bf-fold>summary{list-style:none;display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 18px;
+        cursor:pointer;font-size:14px;line-height:20px;font-weight:500;color:var(--label-primary);
+        transition:background var(--dur) var(--ease)}
+      details.bf-fold>summary::-webkit-details-marker{display:none}
+      details.bf-fold>summary:hover{background:var(--interactive-hover)}
+      details.bf-fold>summary .bf-row-help{display:inline;margin:0;font-weight:400}
+      details.bf-fold>summary .bf-row-help.bf-dirty{color:var(--warn)}
+      details.bf-fold>summary::after{content:"›";margin-left:auto;color:var(--label-caption);flex:0 0 12px;
+        transition:transform var(--dur) var(--ease)}
+      details.bf-fold[open]>summary::after{transform:rotate(90deg)}
+      .bf-fold-body{padding:0 18px 6px}
+      .bf-savebar-sticky{position:sticky;bottom:12px;z-index:6}
+      .bf-logfold summary{font-size:14px;font-weight:500}
+
+      /* ── 配置 · 人设：先看是谁，再看细节 ── */
+      .bf-who{display:flex;align-items:center;gap:12px;padding:14px 0;flex-wrap:wrap}
+      .bf-whoava{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:16px;
+        background:var(--biz-0);color:var(--business);font-size:14px;line-height:20px;font-weight:500}
+      .bf-whom{flex:1 1 200px;min-width:0}
+      .bf-whon{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;line-height:20px;
+        font-weight:500;color:var(--label-primary)}
+      .bf-whos{margin-top:2px;font-size:12px;line-height:18px;color:var(--label-tertiary)}
+      .bf-whoq{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;line-height:18px;
+        color:var(--label-secondary)}
+      .bf-pftabs{display:flex;gap:22px;margin:0 -16px;padding:0 16px;border-top:.5px solid var(--border-l2)}
+      .bf-pftabs button{padding:8px 1px;border:0;background:none;font:inherit;font-size:13px;line-height:20px;
+        color:var(--label-tertiary);cursor:pointer}
+      .bf-pftabs button:hover{color:var(--label-primary)}
+      .bf-pftabs button[aria-selected="true"]{color:var(--label-primary);font-weight:500;
+        box-shadow:inset 0 -2px 0 var(--label-primary)}
+      .bf-mets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}
+      .bf-met{border:.5px solid var(--border-l2);border-radius:12px;background:var(--bg-layer-2);padding:10px 12px}
+      .bf-met .v{font-size:16px;line-height:24px;font-weight:500;color:var(--label-primary);font-variant-numeric:tabular-nums}
+      .bf-met .k{font-size:12px;line-height:18px;color:var(--label-tertiary)}
+      .bf-met .f{font-size:11px;line-height:14px;color:var(--label-caption)}
+      @media (max-width:680px){.bf-mets{grid-template-columns:repeat(2,minmax(0,1fr))}}
+      details.bf-group>summary.bf-rowlike{font-size:13px;line-height:20px;color:var(--label-primary)}
     `
 
     const ensureStyle = () => {
@@ -645,15 +887,44 @@ window.__ModuleLoader__.load({
 
     /* ═══════════════════════ §2 数据层 ═══════════════════════ */
 
-    const apiGet = (path) => fetch(`${API}${path}`).then((r) => r.json())
-    const apiPost = (path, body) => fetch(`${API}${path}`, {
+    /* ── 请求壳：超时 + 友好错误 ──
+     * 直接 `fetch(...).then(r => r.json())` 有两个坑：
+     *   ① 宿主重启 / 端口没起来时 fetch 不会失败，而是一直挂着——轮询就此僵死，页面永远停在旧数据；
+     *   ② 接口 500 时宿主可能回 HTML，`r.json()` 抛 `Unexpected token '<'`，这句话直接糊到用户脸上。
+     * 统一在壳里兜住：超时中止、非 JSON 判为接口异常、错误文案换成能看懂的中文。
+     * 错误仍以 reject 抛给调用方（usePoll 会把 error 显形），只是 message 已经人能读。 */
+    const API_TIMEOUT_MS = 30000
+    const errText = (e) => {
+      const m = String((e && e.message) || e || '')
+      if (/abort/i.test(m)) return '请求超时（30 秒没有响应）'
+      if (/failed to fetch|networkerror|load failed|network error/i.test(m)) return '连不上宿主服务（插件可能正在重启）'
+      if (/non-json|unexpected token|json/i.test(m)) return m
+      return m || '未知错误'
+    }
+    const request = async (path, init, timeoutMs) => {
+      const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null
+      const timer = ctl ? setTimeout(() => { try { ctl.abort() } catch { /* 已结束 */ } }, timeoutMs || API_TIMEOUT_MS) : null
+      try {
+        const r = await fetch(`${API}${path}`, ctl ? { ...(init || {}), signal: ctl.signal } : init)
+        let data = null
+        try { data = await r.json() } catch { data = null }
+        if (data == null) throw new Error(`接口返回了非 JSON（HTTP ${(r && r.status) || '?'}）`)
+        return data
+      } catch (e) {
+        throw new Error(errText(e))
+      } finally {
+        if (timer) clearTimeout(timer)
+      }
+    }
+    const apiGet = (path) => request(path)
+    const apiPost = (path, body, timeoutMs) => request(path, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: body ? JSON.stringify(body) : '{}',
-    }).then((r) => r.json())
-    const apiPut = (path, body) => fetch(`${API}${path}`, {
+    }, timeoutMs)
+    const apiPut = (path, body, timeoutMs) => request(path, {
       method: 'PUT', headers: { 'content-type': 'application/json' },
       body: body ? JSON.stringify(body) : '{}',
-    }).then((r) => r.json())
+    }, timeoutMs)
 
     /* ── W4-4：GET 30 秒复用（同一 key 30s 内不重复打；页面隐藏时暂停发新请求） ──
      * 人设页首屏要打 /persona、/persona/preview、/persona/expression、/persona/lore
@@ -719,12 +990,19 @@ window.__ModuleLoader__.load({
      */
     function usePoll(load, intervalMs, enabled = true) {
       const [state, setState] = React.useState({ data: null, error: '', at: 0 })
+      /* 上一跳还没回来就跳过这一跳：接口慢于轮询间隔时，旧实现会一路堆请求（2s 一跳 × 卡 20s = 10 个并发），
+         而且先发后到的响应会覆盖新数据。 */
+      const inflight = React.useRef(false)
       const tick = React.useCallback(async () => {
+        if (inflight.current) return
+        inflight.current = true
         try {
           const v = await load()
           setState({ data: v, error: '', at: Date.now() })
         } catch (e) {
           setState((p) => ({ ...p, error: String(e?.message ?? e) }))
+        } finally {
+          inflight.current = false
         }
       }, [load])
       React.useEffect(() => {
@@ -762,7 +1040,7 @@ window.__ModuleLoader__.load({
      *  - 主通道 SSE `/stream`：hello / overview / tick，seq 单调守卫；
      *  - 断流降级轮询 `/overview`（运行中 2s / 空闲 10s），AbortController + 请求序号防竞态；
      *  - 刷新触发：挂载 / visibilitychange 可见 / window.focus / 帧到达 / 显式 refresh()；
-     *  - 暴露 { data, mode, ageMs, error, refresh }。
+     *  - 暴露 { data, mode, seenAt, error, refresh }。
      *  - 轮询失败**不静默**：error 置位并显形（旧值保留但会挂黄/红徽标）。
      *  - opts.sse === false 时只轮询。
      */
@@ -777,7 +1055,6 @@ window.__ModuleLoader__.load({
         mode: useSse && typeof EventSource !== 'undefined' ? 'sse' : 'poll',
         error: '',
       })
-      const [now, setNow] = React.useState(() => Date.now())
       const ref = React.useRef(null)
       if (ref.current === null) {
         ref.current = {
@@ -790,11 +1067,9 @@ window.__ModuleLoader__.load({
         }
       }
 
-      // 走时：只为刷新「N 秒前」文案，不触发网络。
-      React.useEffect(() => {
-        const t = setInterval(() => setNow(Date.now()), 3000)
-        return () => clearInterval(t)
-      }, [])
+      // ⭐ 2026-12-03：走时（「N 秒前」）不再放在这里。以前本 hook 每 3 秒 setNow 一次，而它挂在
+      //    ConsolePage 根上 ⇒ 控制台空闲打开时整棵页面树每 3 秒重渲染一次，唯一消费者却只是
+      //    右上角那枚徽标。现在交给 Freshness 自己走时（叶子组件，页面隐藏时停表）。
 
       React.useEffect(() => {
         const r = ref.current
@@ -989,8 +1264,8 @@ window.__ModuleLoader__.load({
           })
       }, [])
 
-      const ageMs = state.seenAt ? Math.max(0, now - state.seenAt) : 0
-      return { data: state.data, mode: state.mode, ageMs, error: state.error, refresh }
+      // seenAt（最后一次收到业务数据的时刻）交给 Freshness 自己走时；本 hook 不再持有会变的 now
+      return { data: state.data, mode: state.mode, seenAt: state.seenAt, error: state.error, refresh }
     }
 
     /* ─── 实时事件流（/live/stream，SSE 优先，降级轮询）—— 给概览「运行详情」用 ─── */
@@ -1181,6 +1456,33 @@ window.__ModuleLoader__.load({
     const IconBtn = ({ label, children, ...rest }) =>
       h('button', { className: 'bf-iconbtn', 'aria-label': label, title: label, ...rest }, children)
 
+    /* ─── 图标（v5：内联 SVG，不用 emoji / 文字符号）─── */
+    const ICONS = {
+      refresh: [['path', { d: 'M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.6v2.7h-2.7' }]],
+      play: [['path', { d: 'M4.8 3v10a.6.6 0 0 0 .92.5l7.8-5a.6.6 0 0 0 0-1l-7.8-5a.6.6 0 0 0-.92.5z', fill: 'currentColor', stroke: 'none' }]],
+      stop: [['rect', { x: 3.6, y: 3.6, width: 8.8, height: 8.8, rx: 1.6, fill: 'currentColor', stroke: 'none' }]],
+      search: [['circle', { cx: 7, cy: 7, r: 4.4 }], ['path', { d: 'M13.4 13.4 10.3 10.3' }]],
+      ext: [['path', { d: 'M6.5 3.5H3.3v9.2h9.2V9.5M9 2.8h4.2V7M13 3 7.6 8.4' }]],
+      qr: [['rect', { x: 2, y: 2, width: 4.5, height: 4.5, rx: .8 }], ['rect', { x: 9.5, y: 2, width: 4.5, height: 4.5, rx: .8 }],
+        ['rect', { x: 2, y: 9.5, width: 4.5, height: 4.5, rx: .8 }], ['path', { d: 'M9.5 9.5h2v2h-2zM12 12h2v2h-2z' }]],
+    }
+    const Icon = ({ name, size = 14 }) => h('svg', {
+      width: size, height: size, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor',
+      strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false',
+    }, ...(ICONS[name] || []).map(([tag, props], i) => h(tag, { key: i, ...props })))
+
+    /** 一行折叠组（配置页用）：summary 上直接写「是什么 + 现在什么状态」 */
+    const Fold = ({ id, label, sub, dirty, open, onToggle, children }) =>
+      h('details', {
+        className: 'bf-fold', open: !!open,
+        onToggle: (e) => { if (onToggle) onToggle(id, !!(e && e.currentTarget && e.currentTarget.open)) },
+      },
+        h('summary', null, label,
+          sub ? h('span', { className: 'bf-row-help' + (dirty ? ' bf-dirty' : '') }, sub) : null),
+        h('div', { className: 'bf-fold-body' }, children),
+      )
+
+
     const Switch = ({ checked, onChange, label, disabled }) =>
       h('button', {
         className: 'bf-switch', role: 'switch', 'aria-checked': String(!!checked),
@@ -1188,12 +1490,42 @@ window.__ModuleLoader__.load({
         onClick: () => { if (!disabled) onChange(!checked) },
       })
 
-    const Num = ({ value, onChange, min = 0, max = 999, label }) =>
-      h('div', { className: 'bf-num' },
-        h('button', { onClick: () => onChange(Math.max(min, Number(value) - 1)), 'aria-label': label ? label + ' 减少' : '减少' }, '−'),
-        h('input', { value: Number(value) || 0, readOnly: true, 'aria-label': label || '数值' }),
-        h('button', { onClick: () => onChange(Math.min(max, Number(value) + 1)), 'aria-label': label ? label + ' 增加' : '增加' }, '+'),
+    /** 整数钳位；空串/非数字一律回退到原值（不清零、不吞成 NaN） */
+    const clampNum = (v, min, max) => {
+      if (String(v).trim() === '') return NaN
+      const n = Number(v)
+      if (!Number.isFinite(n)) return NaN
+      return Math.max(min, Math.min(max, Math.round(n)))
+    }
+
+    /** 步进控件：中间数字可直接键入（2026-12-04 反馈：只许点 −/+ 太难用）。
+     *  编辑期间保留草稿字符串（「40」删成「4」不该被外边界的 clamp 抢走），
+     *  失焦 / 回车才提交并钳位；非法输入直接还原，不写进配置。 */
+    function Num({ value, onChange, min = 0, max = 999, label }) {
+      const cur = Number(value) || 0
+      const [draft, setDraft] = React.useState(null)
+      const commit = () => {
+        if (draft === null) return
+        const n = clampNum(draft, min, max)
+        setDraft(null)
+        if (Number.isFinite(n) && n !== cur) onChange(n)
+      }
+      return h('div', { className: 'bf-num' },
+        h('button', { onClick: () => onChange(Math.max(min, cur - 1)), 'aria-label': label ? label + ' 减少' : '减少' }, '−'),
+        h('input', {
+          value: draft === null ? String(cur) : draft,
+          inputMode: 'numeric', maxLength: 4, 'aria-label': label || '数值',
+          onChange: (e) => setDraft(String(e.target.value).replace(/[^\d]/g, '')),
+          onBlur: commit,
+          onKeyDown: (e) => {
+            // ⚠️ 先重置草稿再 blur：blur 触发的 commit 此时已是空操作，避免「回车提交后又还原」
+            if (e.key === 'Enter') { commit(); e.currentTarget.blur?.() }
+            else if (e.key === 'Escape') { setDraft(null); e.currentTarget.blur?.() }
+          },
+        }),
+        h('button', { onClick: () => onChange(Math.min(max, cur + 1)), 'aria-label': label ? label + ' 增加' : '增加' }, '+'),
       )
+    }
 
     const Tag = ({ kind = '', children }) => h('span', { className: `bf-tag ${kind}`.trimEnd() }, children)
     const GradeBadge = ({ grade }) => h('span', { className: `bf-grade ${grade}` }, GRADE_TEXT[grade] || grade)
@@ -1254,27 +1586,23 @@ window.__ModuleLoader__.load({
         featText: feat.join(' · '),
       }
     }
-    /** 门控两枚徽标（模式 + 判定）：概览卡与人设页共用，口径只写一次 */
-    const SpeakGateTags = ({ gate }) => (gate
-      ? h(React.Fragment, null,
-          h(Tag, { kind: gate.modeKind }, gate.modeText),
-          h(Tag, { kind: gate.decisionKind }, gate.decisionText))
-      : null)
-
-    /** 页头：唯一 h1 + 一句话 intro + 右侧 ≤2 个主操作 */
-    function PageHeader({ title, intro, children }) {
-      return h('header', { className: 'bf-page-head' },
-        h('div', null,
-          h('h1', { className: 'bf-page-title' }, title),
-          intro ? h('p', { className: 'bf-page-intro' }, intro) : null,
-        ),
-        h('div', { className: 'bf-page-toolbar' }, children),
-      )
-    }
-
-    /** 数据新鲜度徽标：>15s 黄、>60s 红，error 非空也显形（design §2.3） */
-    function Freshness({ ageMs, mode, error, hasData }) {
-      const age = Number(ageMs) || 0
+    /**
+     * 数据新鲜度徽标（v5 收敛）：数据新鲜时只留一枚不带文字的绿点（悬停能看到「数据 刚刚」），
+     * 过期（>15s）才显黄字、>60s 或接口报错才显红字 —— 平时视觉更静，异常才出声。
+     * 自己走时（每 3 秒，页面隐藏时停表）—— 这是整个控制台里唯一需要「当前时刻」的叶子，
+     * 走时放在这里就不会连累整页每 3 秒重渲染（2026-12-03）。`ageMs` 仅供外部旧调用兼容。
+     */
+    function Freshness({ seenAt, ageMs, mode, error, hasData }) {
+      const [now, setNow] = React.useState(() => Date.now())
+      React.useEffect(() => {
+        const pageHidden = () => typeof document !== 'undefined' && document.hidden === true
+        let t = setInterval(() => { if (!pageHidden()) setNow(Date.now()) }, 3000)
+        const onVis = () => { if (!pageHidden()) setNow(Date.now()) }
+        if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVis)
+        return () => { clearInterval(t); if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis) }
+      }, [])
+      const age = Number.isFinite(Number(ageMs)) && ageMs !== undefined ? (Number(ageMs) || 0)
+        : seenAt ? Math.max(0, now - Number(seenAt)) : 0
       // ⭐ 一帧业务数据都没到过：说「正在连接」，不能说「数据 刚刚」（那是谎报新鲜度）
       if (!hasData && !error) {
         return h('span', { className: 'bf-fresh', 'data-freshness': '' },
@@ -1284,18 +1612,28 @@ window.__ModuleLoader__.load({
         )
       }
       const tone = error ? 'err' : age > 60000 ? 'err' : age > 15000 ? 'warn' : ''
+      if (!tone) {
+        return h('span', { className: 'bf-fresh', 'data-freshness': '', title: '数据 ' + agoText(age) },
+          h('i', { className: 'bf-dot ok', 'aria-hidden': 'true' }))
+      }
       const text = error
         ? '数据异常·正在重连'
         : age > 60000 ? `数据 ${Math.round(age / 60000)}m 前·正在重连`
-          : age > 15000 ? `数据 ${Math.round(age / 1000)}s 前`
-            : `数据 ${agoText(age)}`
+          : `数据 ${Math.round(age / 1000)}s 前`
       return h('span', { className: `bf-fresh ${tone}`.trimEnd(), 'data-freshness': '' },
-        h('i', { className: `bf-dot ${tone === 'err' ? 'err' : tone === 'warn' ? 'warn' : 'ok'}`, 'aria-hidden': 'true' }),
+        h('i', { className: `bf-dot ${tone === 'err' ? 'err' : 'warn'}`, 'aria-hidden': 'true' }),
         text,
         mode === 'poll' ? h('span', { className: 'bf-note' }, ' · 轮询') : null,
         error ? h('span', { className: 'bf-note', title: error }, ' · ' + String(error).slice(0, 40)) : null,
       )
     }
+
+    /** 门控两枚徽标（模式 + 判定）：概览卡与人设页共用，口径只写一次 */
+    const SpeakGateTags = ({ gate }) => (gate
+      ? h(React.Fragment, null,
+          h(Tag, { kind: gate.modeKind }, gate.modeText),
+          h(Tag, { kind: gate.decisionKind }, gate.decisionText))
+      : null)
 
     function Select({ value, onChange, options = [], disabled, label, width }) {
       return h('select', {
@@ -1359,7 +1697,16 @@ window.__ModuleLoader__.load({
         note ? h('div', { className: 'bf-note', style: { marginBottom: 4 } }, note) : null,
         children)
 
-    /** 行式字段：label+说明 左，控件 右（行高 60）；wide = 控件独占一行（纵向堆叠） */
+    /** 把人设卡某段的值展成纯文本，只为算「多少字」——用户看的是字，不是 JSON 标点 */
+    const plainTextOf = (v) => {
+      if (v == null) return ''
+      if (typeof v === 'string') return v
+      if (Array.isArray(v)) return v.map(plainTextOf).join('')
+      if (typeof v === 'object') return Object.values(v).map(plainTextOf).join('')
+      return String(v)
+    }
+
+    /** 行式字段：label+说明 左，控件 右（行高 44）；wide = 控件独占一行（纵向堆叠） */
     const Row = ({ label, help, children, wide }) =>
       h('div', { className: `bf-row${wide ? ' bf-row-wide' : ''}` },
         h('div', { className: 'bf-row-main' },
@@ -1397,29 +1744,6 @@ window.__ModuleLoader__.load({
         text ? h('div', null, text) : null,
         children ? h('div', { className: 'bf-empty-actions' }, children) : null,
       )
-    }
-
-    /** 异常横幅：未登录 / 无 CLI / 上一轮退出码 ≠ 0（只在真有问题时出现） */
-    function Banner({ health, account, round, onLogin }) {
-      const items = []
-      if (account && account.loggedIn === false) {
-        items.push({ tone: 'warn', text: '未登录，点赞/评论/动态都会失败。', action: '扫码登录', onAction: onLogin })
-      }
-      // ⭐ 只有「确实拿到了健康信息」才判红：health 对象缺失（首帧未到/信封为空）
-      //    不等于「探测失败」，否则页面一打开就假报「找不到 dsh CLI」。
-      if (health && health.cli !== undefined && health.cli !== null && !health.cli) {
-        items.push({ tone: 'error', text: '找不到 dsh CLI，值班轮跑不起来 —— 到「设置 → 运行环境」填写 dshBin。' })
-      }
-      if (round && round.lastCode != null && round.lastCode !== 0) {
-        items.push({ tone: 'error', text: `上一轮退出码 ${round.lastCode}（${round.lastWhy || '未知来源'}）—— 到「设置 → 运行环境」看宿主日志尾部。` })
-      }
-      if (!items.length) return null
-      return h('div', null, items.map((it, i) =>
-        h('div', { className: `bf-banner ${it.tone}`, key: i, style: i ? { marginTop: 8 } : undefined },
-          h('span', null, it.text),
-          h(Sp),
-          it.action ? h(Btn, { small: true, variant: 'ghost', onClick: it.onAction }, it.action) : null,
-        )))
     }
 
     /** 扫码登录抽屉：Escape 关闭 + 初焦点 + 焦点陷阱 + 背景滚动锁 */
@@ -1480,10 +1804,10 @@ window.__ModuleLoader__.load({
         onClick: (e) => { if (e.target === e.currentTarget) onClose?.() },
       },
         h('div', {
-          className: 'bf-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': '扫码登录B站',
+          className: 'bf-modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'bf-login-title',
           tabIndex: -1, ref: boxRef,
         },
-          h('div', { className: 'bf-modal-title' }, '扫码登录小号'),
+          h('div', { className: 'bf-modal-title', id: 'bf-login-title' }, '扫码登录小号'),
           st.qrUrl
             ? h('img', {
                 src: st.qrImage || ('https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=' + encodeURIComponent(st.qrUrl)),
@@ -1499,27 +1823,78 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /* ═══════════════════════ §4 活动 ═══════════════════════ */
+    /* ─── 确认对话框（2026-12-03）：替换 7 处原生 window.confirm ───
+     * 原生 confirm 与面板质感有落差、不能样式化、也不走宿主主题。这里复用 LoginModal 的
+     * 「Escape 关闭 + 初焦点 + 焦点陷阱 + 背景滚动锁」实现，做成命令式：`await askConfirm({...})`。
+     * ConfirmHost 没挂载时（极端情况）退回原生 confirm —— 绝不静默当作「已确认」。 */
+    const confirmBus = { listener: null }
+    const askConfirm = (opts) => new Promise((resolve) => {
+      const o = typeof opts === 'string' ? { text: opts } : (opts || {})
+      if (confirmBus.listener) { confirmBus.listener({ ...o, resolve }); return }
+      // eslint-disable-next-line no-restricted-globals
+      resolve(typeof window !== 'undefined' && typeof window.confirm === 'function' ? !!window.confirm(o.text || '') : false)
+    })
+    function ConfirmHost() {
+      const [cur, setCur] = React.useState(null)
+      React.useEffect(() => {
+        confirmBus.listener = (o) => setCur(o)
+        return () => { confirmBus.listener = null }
+      }, [])
+      return cur ? h(ConfirmModal, { ...cur, onClose: () => setCur(null) }) : null
+    }
+    function ConfirmModal({ title, text, confirmText = '确认', danger, resolve, onClose }) {
+      const boxRef = React.useRef(null)
+      const finish = (v) => { try { resolve?.(v) } catch { /* 忽略 */ } onClose?.() }
+      React.useEffect(() => {
+        const body = typeof document !== 'undefined' ? document.body : null
+        const prevOverflow = body && body.style ? body.style.overflow : undefined
+        if (body && body.style) body.style.overflow = 'hidden'
+        try { boxRef.current?.focus?.() } catch { /* 忽略 */ }
+        const onKey = (e) => {
+          if (e.key === 'Escape') { finish(false); return }
+          if (e.key !== 'Tab' || !boxRef.current || !document.querySelectorAll) return
+          const nodes = boxRef.current.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
+          if (!nodes.length) return
+          const first = nodes[0]
+          const last = nodes[nodes.length - 1]
+          if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+        }
+        document.addEventListener('keydown', onKey)
+        return () => {
+          document.removeEventListener('keydown', onKey)
+          if (body && body.style) body.style.overflow = prevOverflow || ''
+        }
+      }, [onClose])
+      return h('div', {
+        className: 'bf-modal-mask',
+        onClick: (e) => { if (e.target === e.currentTarget) finish(false) },
+      },
+        h('div', {
+          className: 'bf-modal', role: 'alertdialog', 'aria-modal': 'true',
+          'aria-labelledby': 'bf-confirm-title', tabIndex: -1, ref: boxRef,
+        },
+          h('div', { className: 'bf-modal-title', id: 'bf-confirm-title' }, title || '请确认'),
+          h('div', { className: 'bf-modal-state', style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, text),
+          h('div', { className: 'bf-modal-actions' },
+            h(Btn, { small: true, variant: 'ghost', onClick: () => finish(false) }, '取消'),
+            h(Btn, { small: true, variant: danger ? 'danger' : 'primary', onClick: () => finish(true) }, confirmText),
+          ),
+        ),
+      )
+    }
 
-    const ACT_VIEWS = [['life', '生命周期'], ['timeline', '时间线'], ['seen', '判重表']]
-    /** 生命周期链路（v4 增加「扫描」一站） */
-    const STAGES = [
-      ['view', '刷到'], ['view', '看'], ['like', '赞'], ['comment', '评'],
-      ['scan', '扫描'], ['reply-in', '被回复'], ['reply-out', '我回'],
-    ]
+    /* ═══════════════════════ §4 记录（活动 + 日报，v5） ═══════════════════════
+     * v4 的「活动（生命周期 / 时间线 / 判重表）」与独立「日报」页合并：
+     *  - 动态：按天分组、一轮一组、一条视频一行；默认只展开最近一轮 + 它的第一条；
+     *  - 报告：左列表右正文；每轮摘要右侧就是「本轮报告」；
+     *  - 判重表不再单列：搜 BV 号即得，「看过」是一个筛选项（/seen 接口不动）。 */
+
+    /** 类型筛选（v4 的 9 个收成 7 个） */
     const ACT_FILTERS = [
-      ['all', '全部'], ['view', '看过'], ['like', '点赞'], ['comment', '评论'],
-      ['reply-scan', '接话扫描'], ['reply-in', '收到回复'], ['reply-out', '接话'],
-      ['like-in', '收到点赞'], ['dynamic', '动态'],
+      ['all', '全部'], ['view', '看过'], ['comment', '评论'], ['proactive', '接话'],
+      ['reply-in', '收到回复'], ['like', '点赞'], ['dynamic', '动态'],
     ]
-    const EVENT_LABEL = {
-      view: '看过', like: '点赞', comment: '评论', 'reply-in': '收到回复', 'reply-out': '跟进回复',
-      'reply-scan': '接话扫描', 'like-in': '收到点赞', dynamic: '动态', skip: '跳过', note: '备注',
-    }
-    const EVENT_TAG_KIND = {
-      like: 'like', comment: 'cmt', 'reply-in': 'rep', 'reply-out': 'rep', 'reply-scan': 'cmt',
-      'like-in': 'rep', dynamic: 'like',
-    }
 
     const flattenActivityEvents = (actData) => {
       const out = []
@@ -1527,20 +1902,18 @@ window.__ModuleLoader__.load({
         for (const round of (day.rounds || [])) {
           for (const item of (round.items || [])) {
             for (const e of (item.events || [])) {
-              out.push({ ...e, bvid: item.bvid || e.bvid || '', title: item.title || '', author: item.author || '' })
+              out.push({
+                ...e, bvid: item.bvid || e.bvid || '', title: item.title || '', author: item.author || '',
+                // 带上这条视频的回复状态，今日页「最近说的」才能标 已回复 / 待回
+                pending: Number((item.stage || {}).pendingReply) || 0, replied: !!(item.stage || {}).repliedBack,
+              })
             }
           }
         }
       }
       return out
     }
-    const recentRounds = (actData) => {
-      const rows = []
-      for (const day of (actData?.days || [])) {
-        for (const r of (day.rounds || [])) rows.push({ day: day.date, ...r })
-      }
-      return rows.sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))
-    }
+
     const roundActionCounts = (round) => {
       const n = { view: 0, like: 0, comment: 0, reply: 0, proactive: 0, scan: 0, dynamic: 0, skip: 0 }
       for (const it of (round?.items || [])) {
@@ -1556,432 +1929,269 @@ window.__ModuleLoader__.load({
       }
       return n
     }
-    /** 今天它说过的话（本地时区分桶，避免 UTC 漂移） */
-    const todayComments = (actData, limit = 3) => {
+
+    /** 今天它说过的话（本地时区分桶，避免 UTC 漂移）：评论 / 接话 / 动态混排，新的在前 */
+    const saidToday = (actData, limit = 4) => {
       const today = dayKeyOf()
       return flattenActivityEvents(actData)
-        .filter((e) => e.type === 'comment' && e.text && dayKeyOf(e.t) === today)
+        .filter((e) => e.t && e.text && dayKeyOf(e.t) === today
+          && (e.type === 'comment' || e.type === 'dynamic' || (e.type === 'reply-out' && e.kind === 'proactive')))
         .sort((a, b) => String(b.t || '').localeCompare(String(a.t || '')))
         .slice(0, limit)
     }
 
-    const stampOf = (a, types) => types.map((t) => {
-      const ev = (a.events || []).find((e) => e.type === t)
-      return ev ? hhmm(ev.t) : ''
+    /* ─── 记录 · 动态：一条视频 ─── */
+    /** 一条视频的事件读法（只读账本事件；stage 是同一份数据的派生，事件缺字段时兜底） */
+    const itemView = (item) => {
+      const evs = item.events || []
+      return {
+        evs,
+        comments: evs.filter((e) => e.type === 'comment'),
+        scans: evs.filter((e) => e.type === 'reply-scan'),
+        dyn: evs.find((e) => e.type === 'dynamic'),
+        s: item.stage || {},
+      }
+    }
+
+    const itemMatches = (item, f) => {
+      if (f === 'all') return true
+      if (item.skipped) return false
+      const { evs, comments, dyn, s } = itemView(item)
+      if (f === 'view') return !!s.viewed || evs.some((e) => e.type === 'view')
+      if (f === 'comment') return comments.length > 0
+      if (f === 'proactive') return (Number(s.proactive) || 0) > 0 || evs.some((e) => e.type === 'reply-out' && e.kind === 'proactive')
+      if (f === 'reply-in') return (Number(s.replies) || 0) > 0 || evs.some((e) => e.type === 'reply-in')
+      if (f === 'like') return !!s.liked
+      if (f === 'dynamic') return !!s.dynamic || !!dyn
+      return false
+    }
+
+    /** 阶段轨 5 站：v4 的 7 站里「刷到」和「看」记的是同一时刻，合成一站；接话改为标签 + 对话行 */
+    function StageRail({ item }) {
+      const { evs, comments } = itemView(item)
+      const t0 = (type) => { const e = evs.find((x) => x.type === type); return e ? e.t : '' }
+      const rin = evs.find((x) => x.type === 'reply-in')
+      const rout = evs.find((x) => x.type === 'reply-out')
+      /* 原始账本时间是 ISO 串，必须过一次 hhmm 才是「08:26」；无效值退回空，不把整条 ISO 甩到界面上 */
+      const hm = (t) => (t ? hhmm(t) : '')
+      const rows = [['看', hm(t0('view'))], ['赞', hm(t0('like'))], ['评', comments[0] ? hm(comments[0].t) : ''],
+        ['被回复', rin ? hm(rin.t) : ''], ['已回', rout ? hm(rout.t) : '']]
+      let last = -1
+      rows.forEach((r, i) => { if (r[1]) last = i })
+      return h('div', { className: 'bf-stages', style: { '--n': String(rows.length) }, 'aria-label': '这条视频走到了哪一步' },
+        rows.map((r, i) => h('div', { key: r[0], className: 'bf-stage' + (r[1] ? ' done' : '') },
+          h('b'), h('span', null, r[0]), h('em', null, r[1] || (i <= last ? '—' : '')))))
+    }
+
+    const Msg = ({ mine, who, text, t, extra }) =>
+      h('div', { className: 'bf-msg' + (mine ? ' mine' : '') },
+        h('span', { className: 'bf-msg-who' }, who || '对方'),
+        h('span', { className: 'bf-msg-t' }, text),
+        extra || null,
+        h('span', { className: 'bf-msg-time' }, hhmm(t) || ''))
+
+    /** 接话扫描的人话读法：「扫了几条、接了谁那句、为什么」 */
+    const scanLine = (sc) => {
+      if (!sc || typeof sc !== 'object') return ''
+      const cands = Array.isArray(sc.candidates) ? sc.candidates : []
+      const posted = sc.decision === 'posted'
+      if (!cands.length && !posted) return ''
+      if (!posted) return '接话扫描：扫了 ' + cands.length + ' 条候选，都没接' + (sc.reason ? '（' + sc.reason + '）' : '')
+      const want = sc.postedRpid ?? sc.targetRpid
+      const chosen = cands.find((c) => c && c.rpid === want) || cands.find((c) => c && c.verdict === '接') || cands[0]
+      return '接话扫描：扫了 ' + cands.length + ' 条候选，接了' + (chosen && chosen.user ? '「' + chosen.user + '」那句' : '一句')
+        + (chosen && chosen.why ? '（' + chosen.why + '）' : '')
+    }
+
+    /** 一条视频一行：收起时只看「标题 + 做了什么」，展开才看过程；BV / rpid / 来源收在「详情」里 */
+    const VideoRow = React.memo(function VideoRow({ item, day, open, tech, invisibleRpids, onToggle, onTech }) {
+      const { evs, comments, scans, dyn, s } = itemView(item)
+      const invisible = (rpid) => rpid != null && invisibleRpids && invisibleRpids.includes(Number(rpid))
+      const pend = Number(s.pendingReply) || 0
+      const replied = !!s.repliedBack || comments.some((c) => evs.some((e) => e.type === 'reply-out' && e.parent === c.rpid))
+      const inv = comments.some((c) => invisible(c.rpid))
+      const tags = []
+      if ((Number(s.proactive) || 0) > 0) tags.push(h(Tag, { key: 'p', kind: 'cmt' }, '接话' + (Number(s.proactive) > 1 ? ' ' + s.proactive : '')))
+      if (comments.length) {
+        tags.push(h(Tag, { key: 'c', kind: 'cmt' }, '评'))
+        if (inv) tags.push(h(Tag, { key: 'i', kind: 'err' }, '不可见'))
+        else if (pend) tags.push(h(Tag, { key: 'w', kind: 'warn' }, '待回 ' + pend))
+        else if (replied) tags.push(h(Tag, { key: 'r', kind: 'rep' }, '已回复'))
+      }
+      if (s.liked) tags.push(h(Tag, { key: 'l', kind: 'like' }, '赞'))
+      if (s.dynamic || dyn) tags.push(h(Tag, { key: 'd', kind: 'like' }, '动态'))
+      const viewEv = evs.find((e) => e.type === 'view')
+      let body = null
+      if (open) {
+        const rpids = comments.map((c) => c.rpid).filter(Boolean)
+        body = h('div', { className: 'bf-vbody' },
+          h(StageRail, { item }),
+          evs.map((e, i) => {
+            if (e.type === 'comment') {
+              return h(Msg, { key: i, mine: true, who: '我', text: e.text || '（正文未存档）', t: e.t,
+                extra: invisible(e.rpid) ? h(Tag, { kind: 'err' }, '发出后不可见') : null })
+            }
+            if (e.type === 'reply-in') return h(Msg, { key: i, who: e.from, text: e.text, t: e.t })
+            if (e.type === 'reply-out') return h(Msg, { key: i, mine: true, who: e.kind === 'proactive' ? '接话' : '我', text: e.text, t: e.t })
+            if (e.type === 'dynamic') return h(Msg, { key: i, mine: true, who: '动态', text: e.text, t: e.t })
+            return null
+          }),
+          scans.map((sc, i) => { const line = scanLine(sc); return line ? h('div', { className: 'bf-scan-note', key: 's' + i }, line) : null }),
+          h('div', { className: 'bf-vfoot' },
+            h('a', { className: 'bf-link', href: 'https://www.bilibili.com/video/' + item.bvid, target: '_blank', rel: 'noreferrer' },
+              '打开视频', h(Icon, { name: 'ext', size: 12 })),
+            h('button', { className: 'bf-link', onClick: onTech, 'aria-expanded': !!tech }, tech ? '收起详情' : '详情')),
+          tech
+            ? h('div', { className: 'bf-vtech' },
+                h('span', null, 'BV ' + (item.bvid || '—')),
+                h('span', null, '评论 rpid ' + (rpids.join(' / ') || '未取到')),
+                item.source ? h('span', null, '来源 ' + (SRC_LABEL[item.source] || item.source)) : null,
+                item.grade ? h('span', null, '判定 ' + (GRADE_TEXT[item.grade] || item.grade)) : null,
+                viewEv ? h('span', null, (day || '') + ' ' + (hhmm(viewEv.t) || '') + ' 看过') : null,
+                item.flags && item.flags.fromReport ? h('span', null, '部分事件据报告回填') : null)
+            : null,
+        )
+      }
+      return h('article', { className: 'bf-v', 'data-bvid': item.bvid || '', 'data-open': open ? 'true' : 'false' },
+        h('button', { className: 'bf-vsum', onClick: onToggle, 'aria-expanded': !!open },
+          h('span', { className: 'bf-chev', 'aria-hidden': 'true' }, '›'),
+          h('span', { className: 'bf-vtitle' }, item.title || item.bvid || '（标题未存档）',
+            item.grade ? h(GradeBadge, { grade: item.grade }) : null),
+          h('span', { className: 'bf-rowc' }, tags)),
+        h('div', { className: 'bf-vmeta' },
+          [item.author, item.views ? fmtNum(item.views) + '播放' : '', item.duration ? fmtClock(item.duration) : '']
+            .filter(Boolean).join(' · ')),
+        body)
     })
 
-    function StageRail({ activity }) {
-      const s = activity.stage || {}
-      const flags = [!!s.viewed, !!s.viewed, !!s.liked, !!s.commented, !!s.scanned, (s.replies || 0) > 0, !!s.repliedBack]
-      const times = stampOf(activity, ['view', 'view', 'like', 'comment', 'reply-scan', 'reply-in', 'reply-out'])
-      return h('div', { className: 'bf-stages', style: { '--n': STAGES.length } },
-        STAGES.map(([, label], i) => h('div', {
-          key: label, className: `bf-stage${flags[i] ? ' done' : ''}`,
-        }, h('b'), h('span', null, label), h('em', null, times[i] || '—'))),
-      )
+    /** 一轮一组：摘要行 = 时间 + 来源 + 计数 + 「本轮报告」 */
+    function RoundGroup({ round, day, dayLabel, rKey, items, invisibleRpids, st, onUi }) {
+      const open = !!st.rounds[rKey]
+      const skipOpen = !!st.skip[rKey]
+      const c = roundActionCounts({ items })
+      const meta = [
+        round.sourceLabel ? '来源 ' + round.sourceLabel : '', '看 ' + c.view,
+        c.like ? '赞 ' + c.like : '', c.comment ? '评 ' + c.comment : '', c.proactive ? '接话 ' + c.proactive : '',
+        c.dynamic ? '动态 ' + c.dynamic : '',
+      ].filter(Boolean).join(' · ')
+      const toggle = () => onUi({ rounds: { ...st.rounds, [rKey]: !open } })
+      const normal = items.filter((it) => !it.skipped)
+      const skipped = items.filter((it) => it.skipped)
+      return h('section', { className: 'bf-round', 'data-round': String(round.id || rKey), 'data-open': open ? 'true' : 'false' },
+        h('div', {
+          className: 'bf-rsum', role: 'button', tabIndex: 0, 'aria-expanded': !!open,
+          onClick: (e) => { if (e.target.closest('button')) return; toggle() },
+          onKeyDown: (e) => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle() }
+          },
+        },
+          h('span', { className: 'bf-chev', 'aria-hidden': 'true' }, '›'),
+          h('span', { className: 'bf-rtime' }, (hhmm(round.startedAt) || '—') + ' 这一轮'),
+          h('span', { className: 'bf-rmeta' }, (dayLabel ? dayLabel + ' · ' : '') + meta),
+          h(Sp),
+          h('button', { className: 'bf-link', onClick: (e) => { e.stopPropagation(); st.onReport(day.date) } }, '本轮报告')),
+        open
+          ? [
+              normal.map((item) => {
+                const iKey = rKey + ':' + (item.bvid || '')
+                return h(VideoRow, {
+                  key: iKey, item, day: day.date, invisibleRpids,
+                  open: !!st.open[iKey], tech: !!st.tech[iKey],
+                  onToggle: () => st.onToggle('open', iKey), onTech: () => st.onToggle('tech', iKey),
+                })
+              }),
+              skipped.length
+                ? h('div', { key: 'skip' },
+                    h('button', {
+                      className: 'bf-link bf-skiptoggle',
+                      onClick: () => onUi({ skip: { ...st.skip, [rKey]: !skipOpen } }),
+                    }, '跳过 ' + skipped.length + ' 条 ' + (skipOpen ? '‹' : '›')),
+                    skipOpen ? h('ul', { className: 'bf-skiplist' }, skipped.map(skipItem)) : null)
+                : null,
+            ]
+          : null)
     }
 
-    function ReplyThread({ activity }) {
-      const items = []
-      for (const e of (activity.events || [])) {
-        if (e.type === 'reply-in') items.push({ mine: false, who: e.from, t: e.t, text: e.text, rpid: e.rpid, pending: true })
-        if (e.type === 'reply-out') {
-          items.push({ mine: true, who: e.kind === 'proactive' ? '我（接话）' : '我', t: e.t, text: e.text, rpid: e.rpid })
-        }
-      }
-      const answered = new Set((activity.events || []).filter((e) => e.type === 'reply-out').map((e) => e.parent))
-      for (const it of items) if (it.pending && answered.has(it.rpid)) it.pending = false
-      if (!items.length) return null
-      return h('div', { className: 'bf-thread' },
-        items.map((it, i) => h('div', { className: `bf-msg${it.mine ? ' mine' : ''}`, key: i },
-          h('span', { className: 'bf-msg-name' }, it.who || '对方'),
-          h('span', { className: 'bf-msg-time' }, hhmm(it.t)),
-          h('span', { className: 'bf-msg-text' }, it.text),
-          it.pending ? h(Tag, { kind: 'warn' }, '待跟进') : null,
-        )),
-      )
-    }
+    /** 跳过的视频：标题 + 为什么跳 */
+    const skipItem = (sp, i) => h('li', { key: sp.bvid || i },
+      h('span', { className: 't' }, sp.title || sp.bvid),
+      h('span', null, '· ' + ((sp.skipped || {}).reason || '')))
 
-    function ActivityCard({ item }) {
-      const c = (item.events || []).find((e) => e.type === 'comment')
-      const dyn = (item.events || []).find((e) => e.type === 'dynamic')
-      const sc = (item.events || []).find((e) => e.type === 'reply-scan')
-      const commentRpid = c?.rpid
-      const replyRpid = (item.events || []).find((e) => e.type === 'reply-in')?.rpid
-      const s = item.stage || {}
-      const open = (s.replies || 0) > 0 || !!s.repliedBack || !!s.proactive
-      return h('details', { className: 'bf-act', open },
-        h('summary', null,
-          h('div', { className: 'bf-sum-row' },
-            h('span', { className: 'bf-bvid' }, item.bvid),
-            item.grade ? h(GradeBadge, { grade: item.grade }) : null,
-            s.liked ? h(Tag, { kind: 'like' }, '赞') : null,
-            s.commented ? h(Tag, { kind: 'cmt' }, '评论') : null,
-            s.proactive ? h(Tag, { kind: 'cmt' }, '接话 ' + s.proactive) : null,
-            s.replies ? h(Tag, { kind: 'rep' }, `${s.replies} 回复`) : null,
-            s.pendingReply ? h(Tag, { kind: 'warn' }, `${s.pendingReply} 未回`) : null,
-            h(Sp),
-            h('span', { className: 'bf-chev', 'aria-hidden': 'true' }, '›'),
-          ),
-          h('div', { className: 'bf-sum-title' }, item.title || item.bvid),
-          h('div', { className: 'bf-sum-meta' },
-            [item.author, item.views ? `${fmtNum(item.views)}播放` : '', item.duration ? fmtClock(item.duration) : '',
-             item.source ? `来源 ${SRC_LABEL[item.source] || item.source}` : '']
-              .filter(Boolean).join(' · ')),
-        ),
-        h('div', { className: 'bf-act-body' },
-          h(StageRail, { activity: item }),
-          sc ? h('div', { className: 'bf-note', style: { marginBottom: 8 } },
-            `接话扫描：候选 ${(sc.candidates || []).length} · ${sc.decision === 'posted'
-              ? '接了 rpid ' + (sc.postedRpid ?? sc.targetRpid ?? '—')
-              : '不接'}${sc.reason ? '（' + sc.reason + '）' : ''}`) : null,
-          c ? h('p', { className: 'bf-quote' }, h('span', { className: 'bf-who' }, `我 · ${hhmm(c.t)}`), c.text) : null,
-          h(ReplyThread, { activity: item }),
-          dyn ? h('div', { className: 'bf-dyn' }, `动态「${dyn.text || ''}」`) : null,
-          h('div', { className: 'bf-act-foot' },
-            (s.commented && !s.replies && !s.repliedBack) ? h('span', null, '还没有人回复') : null,
-            h('a', {
-              className: 'bf-link', href: `https://www.bilibili.com/video/${item.bvid}`,
-              target: '_blank', rel: 'noreferrer',
-            }, '打开视频'),
-            h('span', { className: 'bf-mono' }, `评论 rpid ${commentRpid ?? '未取到'}`),
-            replyRpid ? h('span', { className: 'bf-mono' }, `回复 rpid ${replyRpid}`) : null,
-            item.flags?.fromReport ? h('span', { className: 'bf-note' }, '部分事件据报告回填') : null,
-          ),
-        ),
-      )
-    }
-
-    /* ─── Markdown（自写渲染器，不用 dangerouslySetInnerHTML） ─── */
-    const MD_TICK = String.fromCharCode(96)
-    const MD_INLINE = new RegExp('\\*\\*([^*]+)\\*\\*|' + MD_TICK + '([^' + MD_TICK + ']+)' + MD_TICK
-      + '|\\[([^\\]]+)\\]\\((https?:\\/\\/[^)]+)\\)|(https?:\\/\\/[^\\s<)]+)', 'g')
-
-    function mdInline(text, base) {
-      const out = []
-      let last = 0
-      MD_INLINE.lastIndex = 0
-      let m
-      while ((m = MD_INLINE.exec(text))) {
-        if (m.index > last) out.push(text.slice(last, m.index))
-        if (m[1] != null) out.push(h('strong', { key: base + '-b' + m.index }, m[1]))
-        else if (m[2] != null) out.push(h('code', { key: base + '-c' + m.index }, m[2]))
-        else if (m[3] != null) out.push(h('a', { key: base + '-a' + m.index, href: m[4], target: '_blank', rel: 'noreferrer' }, m[3]))
-        else if (m[5] != null) out.push(h('a', { key: base + '-u' + m.index, href: m[5], target: '_blank', rel: 'noreferrer' }, m[5]))
-        last = m.index + m[0].length
-      }
-      if (last < text.length) out.push(text.slice(last))
-      return out
-    }
+    /* ─── 记录 · 报告：Markdown 渲染 ───
+     * 只覆盖日报/归档实际会用到的子集：标题、段落、无序列表、表格、引用、代码块、粗体、行内代码、链接。
+     * 纪律：先转义再拼标签，报告正文里的 HTML 一律当文本（out/ 下的文件由 Agent 写，不能当可信 HTML）。
+     * 标题从 h2 起（h1 降为 h2.bf-md-h1），保证整页只有吸顶栏那一个 h1。 */
+    const MD_ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }
+    /** 代码块只做纯文本转义，不解析行内语法 */
+    const mdEsc = (s) => String(s).replace(/[&<>"]/g, (c) => MD_ESC[c])
+    const mdInline = (s) => String(s).replace(/[&<>"]/g, (c) => MD_ESC[c])
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
 
     function Markdown({ text }) {
-      const blocks = []
-      let para = []
+      const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n')
+      const out = []
       let list = null
+      let table = null
       let code = null
-      let ki = 0
-      const flushPara = () => {
-        if (!para.length) return
-        const children = []
-        para.forEach((ln, i) => {
-          if (i) children.push(h('br', { key: 'br' + i }))
-          children.push(...mdInline(ln, 'p' + ki + '-' + i))
-        })
-        blocks.push(h('p', { key: 'p' + (ki++) }, children))
-        para = []
-      }
-      const flushList = () => {
-        if (list) {
-          blocks.push(h('ul', { key: 'ul' + (ki++) }, list.map((x, i) => h('li', { key: i }, mdInline(x, 'li' + ki + '-' + i)))))
-          list = null
-        }
-      }
-      const flushCode = () => {
-        if (code) { blocks.push(h('pre', { key: 'pre' + (ki++) }, h('code', null, code.join('\n')))); code = null }
-      }
-      for (const raw of String(text || '').replace(/\r\n/g, '\n').split('\n')) {
-        const line = raw.replace(/\s+$/, '')
-        const fence = line.trim().slice(0, 3) === MD_TICK + MD_TICK + MD_TICK
-        if (fence) { flushPara(); flushList(); if (code) flushCode(); else code = []; continue }
-        if (code) { code.push(raw); continue }
-        if (!line.trim()) { flushPara(); flushList(); continue }
-        const hm = /^(#{1,3})\s+(.*)$/.exec(line)
-        if (hm) {
-          flushPara(); flushList()
-          const lvl = hm[1].length
-          // md 的 h1 渲染成 h2.bf-md-h1：保证「页面唯一 h1」= 页头标题
-          if (lvl === 1) blocks.push(h('h2', { key: 'h' + (ki++), className: 'bf-md-h1' }, mdInline(hm[2], 'h' + ki)))
-          else blocks.push(h('h' + lvl, { key: 'h' + (ki++) }, mdInline(hm[2], 'h' + ki)))
+      const endList = () => { if (list) { out.push('<ul>' + list.join('') + '</ul>'); list = null } }
+      const endTable = () => { if (table) { out.push('<table>' + table.join('') + '</table>'); table = null } }
+      const endBlocks = () => { endList(); endTable() }
+      for (const line of lines) {
+        if (/^```/.test(line)) {
+          if (code === null) { endBlocks(); code = [] } else { out.push('<pre><code>' + mdEsc(code.join('\n')) + '</code></pre>'); code = null }
           continue
         }
-        if (/^-{3,}\s*$/.test(line)) { flushPara(); flushList(); blocks.push(h('hr', { key: 'hr' + (ki++) })); continue }
-        const qm = /^>\s?(.*)$/.exec(line)
-        if (qm) { flushPara(); flushList(); blocks.push(h('blockquote', { key: 'q' + (ki++) }, mdInline(qm[1], 'q' + ki))); continue }
-        const li = /^[-*]\s+(.*)$/.exec(line)
-        if (li) { flushPara(); if (!list) list = []; list.push(li[1]); continue }
-        flushList(); para.push(line)
-      }
-      flushPara(); flushList(); flushCode()
-      return h('div', { className: 'bf-md' }, blocks)
-    }
-
-    const SEEN_ACT = (action) => {
-      const s = String(action || '')
-      const out = []
-      if (/跳过/.test(s)) out.push(h(Tag, { key: 'skip', kind: 'warn' }, '跳过'))
-      else {
-        if (/看过/.test(s)) out.push(h(Tag, { key: 'v', kind: 'like' }, '看过'))
-        if (/赞/.test(s)) out.push(h(Tag, { key: 'l', kind: 'like' }, '赞'))
-        if (/接话/.test(s)) out.push(h(Tag, { key: 'p', kind: 'cmt' }, '接话'))
-        if (/评论/.test(s)) out.push(h(Tag, { key: 'c', kind: 'cmt' }, '评论'))
-        if (/动态|分享/.test(s)) out.push(h(Tag, { key: 'd', kind: 'like' }, '动态'))
-        if (/回复/.test(s)) out.push(h(Tag, { key: 'r', kind: 'rep' }, '回复'))
-        if (!out.length) out.push(h(Tag, { key: 'x' }, s || '—'))
-      }
-      return h('span', { className: 'bf-chips', title: s }, out)
-    }
-
-    /** 判重表视图（原 SeenPage，改为活动页第 3 视图） */
-    function SeenView({ initial }) {
-      const seen = usePoll(React.useCallback(() => apiGet('/seen'), []), 15000)
-      const [q, setQ] = React.useState('')
-      const all = (seen.data || initial || {}).rows || []
-      const notes = all.filter((r) => !r.bvid).length
-      const rows = all.filter((r) => r.bvid)
-      const query = q.trim().toLowerCase()
-      const shown = rows.filter((r) => !query
-        || [r.bvid, r.title, r.action].some((x) => String(x || '').toLowerCase().includes(query)))
-      const hasTime = rows.some((r) => r.time)
-      const dates = rows.map((r) => r.date).filter(Boolean).sort()
-      const table = shown.length
-        ? h('div', { className: 'bf-tbl-wrap' }, h('table', { className: 'bf-grid' },
-            h('thead', null, h('tr', null,
-              h('th', { style: { width: 96 } }, '日期'),
-              hasTime ? h('th', { style: { width: 64 } }, '时间') : null,
-              h('th', { style: { width: 126 } }, 'BV 号'),
-              h('th', { style: { width: 150 } }, '动作'),
-              h('th', null, '标题'),
-            )),
-            h('tbody', null, shown.map((r, i) => h('tr', { key: r.bvid + '-' + i },
-              h('td', { className: 'mono' }, r.date || ''),
-              hasTime ? h('td', { className: 'mono' }, r.time || '—') : null,
-              h('td', { className: 'bv' }, r.bvid || '—'),
-              h('td', null, SEEN_ACT(r.action)),
-              h('td', null, r.title || '—'),
-            ))),
-          ))
-        : h(EmptyState, {
-            text: rows.length
-              ? '没有匹配的记录；换个关键词。'
-              : '判重表还是空的：每轮值班会把看过的 BV 追加进 seen.md，跨轮判重靠它。',
-          })
-      return h(Card, null,
-        h('div', { className: 'bf-card-head' },
-          h('span', { className: 'bf-card-title' }, '看过什么'),
-          h('span', { className: 'bf-card-note' },
-            '看过 ' + rows.length + ' 条' + (notes ? ' · 折叠 ' + notes + ' 条值班备注' : '') +
-            (dates.length ? ' · ' + dates[0] + ' → ' + dates[dates.length - 1] : '')),
-          h(Sp),
-          h('div', { style: { width: 220 } }, h(SearchInput, { value: q, onChange: setQ, placeholder: '搜 BV / 标题 / 动作' })),
-          h(Btn, { small: true, variant: 'ghost', onClick: () => seen.refresh() }, T.refresh),
-        ),
-        table,
-      )
-    }
-
-    /** 活动页：3 视图（生命周期 / 时间线 / 判重表） + 类型筛选 + 搜索 */
-    function ActivityPage({ data, view: viewProp, onView, initial, onRun, onLogin, fetchError }) {
-      const [localView, setLocalView] = React.useState('life')
-      const view = viewProp || localView
-      const setView = (v) => { setLocalView(v); if (onView) onView(v) }
-      const [filter, setFilter] = React.useState('all')
-      const [query, setQuery] = React.useState('')
-      const days = data?.days || []
-
-      const head = h(PageHeader, { title: PAGE_TITLE.activity, intro: PAGE_INTRO.activity },
-        h(IconBtn, { label: '刷新活动数据', onClick: () => onView && onView('refresh') }, '⟳'),
-      )
-      const viewSeg = h('div', { className: 'bf-seg', role: 'tablist', 'aria-label': '活动视图' },
-        ACT_VIEWS.map(([k, label]) =>
-          h('button', { key: k, role: 'tab', 'aria-selected': String(view === k), onClick: () => setView(k) }, label)))
-
-      if (view === 'seen') {
-        return h('div', null,
-          head,
-          h('div', { className: 'bf-pagemain' }, viewSeg,
-            h('section', { role: 'tabpanel', 'aria-label': '判重表' }, h(SeenView, { initial: initial?.seen }))),
-        )
-      }
-
-      const toolbar = h('div', { className: 'bf-tools' },
-        viewSeg,
-        h(Sp),
-        h('div', { style: { width: 220 } }, h(SearchInput, { value: query, onChange: setQuery, placeholder: '搜标题 / BV / UP' })),
-      )
-
-      if (!days.length) {
-        return h('div', null,
-          head,
-          h('div', { className: 'bf-pagemain' }, toolbar,
-            fetchError ? h('div', { className: 'bf-banner error' }, h('span', null, '活动数据读取失败：' + fetchError)) : null,
-            h(Card, null,
-              h(EmptyState, {
-                title: '还没有活动记录',
-                text: '跑一轮值班，或先扫码登录小号 —— 每条视频的「刷到→看→赞→评→接话→被回复」都会在这里连成一条线。',
-              }, h(Btn, { variant: 'primary', onClick: onRun }, T.run), h(Btn, { onClick: onLogin }, T.login)),
-            ),
-          ),
-        )
-      }
-
-      const rows = []
-      for (const day of days) {
-        for (const round of (day.rounds || [])) {
-          for (const item of (round.items || [])) rows.push({ day: day.date, round, item })
+        if (code !== null) { code.push(line); continue }
+        const h = /^(#{1,4})\s+(.*)$/.exec(line)
+        if (h) {
+          endBlocks()
+          const lv = h[1].length
+          out.push(lv === 1 ? '<h2 class="bf-md-h1">' + mdInline(h[2]) + '</h2>' : '<h' + (lv + 1) + '>' + mdInline(h[2]) + '</h' + (lv + 1) + '>')
+          continue
         }
-      }
-      const hasEvent = (item, type) => (item.events || []).some((e) => {
-        if (type === 'reply-out') return e.type === 'reply-out' && e.kind === 'proactive'
-        return e.type === type
-      })
-      const q = query.trim().toLowerCase()
-      const shown = rows.filter(({ item }) => {
-        if (filter !== 'all' && !hasEvent(item, filter)) return false
-        if (!q) return true
-        return [item.title, item.bvid, item.author].some((x) => String(x || '').toLowerCase().includes(q))
-      })
-      const counts = {}
-      for (const [k] of ACT_FILTERS) {
-        counts[k] = k === 'all' ? rows.length : rows.filter(({ item }) => hasEvent(item, k)).length
-      }
-
-      const filterRow = h('div', { className: 'bf-chips' },
-        ACT_FILTERS.map(([k, label]) => h('button', {
-          key: k, className: 'bf-chipbtn', 'aria-pressed': String(filter === k), onClick: () => setFilter(k),
-        }, label + ' ' + counts[k])),
-      )
-
-      const totalEvents = rows.reduce((n, { item }) => n + (item.events || []).length, 0)
-      const statsLine = h('div', { className: 'bf-note' },
-        '视频 ' + rows.length + ' 个 · 事件 ' + totalEvents + ' 条 · 天数 ' + days.length +
-        ' · 筛选后 ' + shown.length + ' 个视频')
-
-      let body = null
-      if (!shown.length) {
-        body = h(Card, null, h(EmptyState, {
-          text: rows.length ? '没有匹配的活动；换个筛选条件或清空搜索。' : '账本里还没有活动记录。',
-        }))
-      } else if (view === 'life') {
-        const byDay = new Map()
-        for (const x of shown) {
-          if (!byDay.has(x.day)) byDay.set(x.day, [])
-          byDay.get(x.day).push(x)
+        if (/^\s*\|/.test(line)) {
+          endList()
+          const cells = line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim())
+          if (cells.every((c) => /^:?-{2,}:?$/.test(c))) continue   // 表头分隔行
+          const tag = table === null ? 'th' : 'td'
+          table = table || []
+          table.push('<tr>' + cells.map((c) => '<' + tag + '>' + mdInline(c) + '</' + tag + '>').join('') + '</tr>')
+          continue
         }
-        body = [...byDay.entries()].sort((a, b) => String(b[0]).localeCompare(String(a[0]))).map(([day, list]) => {
-          const byRound = new Map()
-          for (const x of list) {
-            const key = x.round.id || x.round.startedAt || 'round'
-            if (!byRound.has(key)) byRound.set(key, { round: x.round, items: [] })
-            byRound.get(key).items.push(x.item)
-          }
-          return h('div', { key: day },
-            h('div', { className: 'bf-daysep' }, day + ' · ' + list.length + ' 个视频'),
-            [...byRound.values()].map((g) => {
-              const normal = g.items.filter((it) => !it.skipped)
-              const skipped = g.items.filter((it) => it.skipped)
-              return h('div', { key: g.round.id || g.round.startedAt },
-                h('div', { className: 'bf-round-head' },
-                  h('span', { className: 'bf-round-time' }, (hhmm(g.round.startedAt) || '—') + ' 这一轮'),
-                  h('span', { className: 'bf-round-src' }, g.round.sourceLabel ? '来源：' + g.round.sourceLabel : ''),
-                ),
-                normal.map((item) => h(ActivityCard, { key: item.bvid, item })),
-                skipped.length ? h('details', { className: 'bf-group' },
-                  h('summary', null, '跳过 ' + skipped.length + ' 条'),
-                  h('ul', { className: 'bf-skip-list' }, skipped.map((s) => h('li', { className: 'bf-skip-item', key: s.bvid },
-                    h('span', { className: 'bf-bvid' }, s.bvid),
-                    h('span', { className: 'bf-skip-title' }, s.title || s.bvid),
-                    h('span', { className: 'bf-skip-reason' }, (s.skipped || {}).reason || ''),
-                  ))),
-                ) : null,
-              )
-            }),
-          )
-        })
-      } else {
-        const flat = []
-        for (const { item } of shown) {
-          for (const e of (item.events || [])) flat.push({ e, item })
+        if (/^\s*[-*]\s+/.test(line)) {
+          endTable()
+          ;(list = list || []).push('<li>' + mdInline(line.replace(/^\s*[-*]\s+/, '')) + '</li>')
+          continue
         }
-        flat.sort((a, b) => String(b.e.t || '').localeCompare(String(a.e.t || '')))
-        let lastDay = ''
-        body = h(Card, null, flat.map(({ e, item }, i) => {
-          const day = e.t ? dayKeyOf(e.t) : ''   // 本地日：与服务器侧 groupByDay 同口径（UTC 切片在凌晨会差一天）
-          const sep = day !== lastDay ? h('div', { className: 'bf-daysep', key: 'd-' + day + '-' + i }, day) : null
-          lastDay = day
-          const isProactive = e.type === 'reply-out' && e.kind === 'proactive'
-          const label = isProactive ? '接话' : (EVENT_LABEL[e.type] || e.type)
-          const detail = e.type === 'reply-in'
-            ? (e.from ? e.from + '：' : '') + (e.text || '')
-            : e.type === 'reply-out'
-              ? (isProactive ? '我接话：' : '我：') + (e.text || '')
-              : e.type === 'reply-scan'
-                ? (e.decision === 'posted'
-                    ? '接 rpid ' + (e.postedRpid ?? e.targetRpid ?? '—')
-                    : '不接') + (e.reason ? '（' + e.reason + '）' : '') + ' · 候选 ' + ((e.candidates || []).length)
-                : e.type === 'skip' ? '跳过：' + (e.reason || '') : (e.text || '')
-          const tagKind = isProactive ? 'rep' : (EVENT_TAG_KIND[e.type] || '')
-          return h(React.Fragment, { key: 'e-' + i },
-            sep,
-            h('div', { className: 'bf-evt' },
-              h('div', { className: 'bf-evt-type' }, h(Tag, { kind: tagKind }, label)),
-              h('div', { className: 'bf-evt-main' },
-                h('div', { className: 'bf-evt-title' }, item.title || item.bvid || detail || '—'),
-                h('div', { className: 'bf-evt-meta' },
-                  (item.bvid ? item.bvid : '') + (detail && detail !== item.title ? ' · ' + String(detail).slice(0, 90) : '')),
-              ),
-              h('div', { className: 'bf-evt-time' }, hhmm(e.t) || ''),
-            ),
-          )
-        }))
+        endBlocks()
+        if (/^\s*>\s?/.test(line)) { out.push('<blockquote>' + mdInline(line.replace(/^\s*>\s?/, '')) + '</blockquote>'); continue }
+        if (/^\s*-{3,}\s*$/.test(line)) { out.push('<hr>'); continue }
+        if (line.trim()) out.push('<p>' + mdInline(line) + '</p>')
       }
-
-      return h('div', null,
-        head,
-        h('div', { className: 'bf-pagemain' },
-          toolbar,
-          h(Card, null,
-            h('div', { className: 'bf-card-head' },
-              h('span', { className: 'bf-card-title' }, '筛选'),
-              h('span', { className: 'bf-card-note' }, '类型与计数'),
-              h(Sp),
-            ),
-            filterRow,
-          ),
-          statsLine,
-          body,
-        ),
-      )
+      if (code !== null) out.push('<pre><code>' + mdEsc(code.join('\n')) + '</code></pre>')
+      endBlocks()
+      return h('div', { className: 'bf-md', dangerouslySetInnerHTML: { __html: out.join('') } })
     }
 
-    /* ═══════════════════════ §5 日报 ═══════════════════════ */
-
-    function ReportsPage({ initial }) {
+    /* ─── 记录 · 报告：左列表右正文 ─── */
+    function ReportsView({ initial, day, onDay }) {
       const listHook = usePoll(React.useCallback(() => apiGet('/reports'), []), 60000)
       const list = listHook.data || (initial || {}).list || {}
       const days = list.days || []
       const digests = list.digests || []
       const hasOverlay = !!list.overlay
-      const first = days[0] || (hasOverlay ? 'overlay' : null)
-      const [day, setDay] = React.useState((initial || {}).day || null)
+      const first = days[0] || (hasOverlay ? 'overlay' : (digests[0] || null))
       const current = day || first
       const docHook = usePoll(
         React.useCallback(() => apiGet('/report?day=' + encodeURIComponent(current || 'overlay')), [current]),
         60000,
       )
       const text = docHook.data?.text != null ? docHook.data.text : ((initial || {}).text || '')
-      const item = (key, label, meta, iconText) => h('button', {
-        key, className: 'bf-list-btn', 'aria-current': String(current === key), onClick: () => setDay(key),
-      }, h('span', { className: 'bf-mono', style: { flex: '0 0 auto' } }, iconText || '·'),
+      const item = (key, label, meta) => h('button', {
+        key, className: 'bf-list-btn', 'aria-current': String(current === key), onClick: () => onDay && onDay(key),
+      }, h('span', { className: 'bf-mono', style: { flex: '0 0 auto' } }, '·'),
         h('span', { className: 'l' }, label), meta ? h('span', { className: 'm' }, meta) : null)
 
       const left = h(Card, null,
@@ -2005,959 +2215,126 @@ window.__ModuleLoader__.load({
           h(Sp),
           h(Btn, { small: true, variant: 'ghost', onClick: () => docHook.refresh() }, T.refresh),
         ),
-        text ? h(Markdown, { text }) : h(EmptyState, { text: '这份报告没有正文（或快照未包含内容）。' }),
+        text ? h(Markdown, { text }) : h(EmptyState, { text: '这份报告没有正文（或还没取到）。' }),
       )
-
-      return h('div', null,
-        h(PageHeader, { title: PAGE_TITLE.reports, intro: PAGE_INTRO.reports },
-          h(IconBtn, { label: '刷新报告', onClick: () => { listHook.refresh(); docHook.refresh() } }, '⟳'),
-        ),
-        h('div', { className: 'bf-pagemain' }, h('div', { className: 'bf-split' }, left, right)),
-      )
+      return h('div', { className: 'bf-split' }, left, right)
     }
 
-    /* ═══════════════════════ §6 人设（3 子页签） ═══════════════════════ */
+    /** 记录页：动态 | 报告。筛选 / 搜索 / 展开状态由 ConsolePage 持有（切页签回来不丢）。 */
+    function RecordsPage({ data, view: viewProp, onView, initial, target, ui, onUi, invisible, fetchError, reportDay, onReportDay }) {
+      const view = viewProp || 'feed'
+      const days = data?.days || []
+      const invisibleRpids = React.useMemo(() => (Array.isArray(invisible) ? invisible : []).map((x) => Number(x && x.rpid)).filter(Number.isFinite), [invisible])
+      const uiRef = React.useRef(ui)
+      uiRef.current = ui
+      const patch = React.useCallback((p) => onUi({ ...(uiRef.current || {}), ...p }), [onUi])
 
-    const PF_BLOCK_LABEL = { core: 'P1 常驻核心', lore: 'P2 见闻索引', state: 'P3 今日状态', samples: 'P4 语料样本', tail: 'P5 最后一公里' }
-    const PF_DEBT_LABEL = { question: '疑问', reaction: '纯反应', emoji: '带表情', experience: '个人经历' }
-    const PERSONA_TABS = [['card', '人设卡'], ['materials', '素材库'], ['preview-quality', '预览与质量']]
-    const PF_TAB_ALIAS = {
-      quality: 'preview-quality', preview: 'preview-quality', version: 'preview-quality',
-      state: 'preview-quality', bank: 'materials', lore: 'materials',
-    }
-    /** W5 体检口径的中文展示（52,464 条实测基线：19 字 / 0.170 / 31.4% / 7.4%）。 */
-    const PF_CHECKUP_VERDICT = {
-      ok: { kind: 'rep', text: '像它' },
-      warn: { kind: 'warn', text: '有偏离' },
-      bad: { kind: 'err', text: '不像它了' },
-    }
-    const PF_HIT_LABEL = { lore: '见闻', canon: '被问到', expression: '语料' }
-    const pctText = (x) => Math.round((Number(x) || 0) * 100) + '%'
-
-    /**
-     * 回滚出口：legacy 直通（旧 `personaPrompt`）。
-     *
-     * 这个字段原先在「设置 → 内容与禁令」里有一个编辑框 —— 但人设内容已经在本页有完整的
-     * 卡 / 素材 / 版本编辑入口，同一个字段两处能改只会让人分不清哪边生效（2026-10-28 主人指正：
-     * 「设置里那个没什么意义」）。所以设置页只管运行参数，这里只留**应急回滚**：
-     *   - 填回一段正文 / 一个文件路径 ⇒ 本轮注入回到 v1（legacy 直通，行为一字不差）；
-     *   - 清空 ⇒ 立刻回到人设卡链路。
-     * 收起时不发请求（enabled=open），展开才读 /config；写完刷新人设页的取数。
-     */
-    function LegacyFallback({ legacy, onChanged }) {
-      const [open, setOpen] = React.useState(!!legacy)   // legacy 生效时默认展开：这时它是本页唯一有用的东西
-      const [text, setText] = React.useState(null)
-      const [busy, setBusy] = React.useState(false)
-      const [msg, setMsg] = React.useState('')
-      const cfg = usePoll(React.useCallback(() => cachedGet('/config'), []), 30000, open)
-      const cfgVals = (cfg.data && cfg.data.values) || null
-      const cur = cfgVals && typeof cfgVals.personaPrompt === 'string' ? cfgVals.personaPrompt : ''
-      const val = text == null ? cur : text
-      const save = async (next) => {
-        setBusy(true); setMsg('')
-        try {
-          const r = await apiPost('/config', { personaPrompt: next })
-          if (r && r.ok) {
-            setText(null)
-            setMsg(next ? '已切到 legacy 直通（下一轮生效）' : '已清空：下一轮回人设卡')
-            cfg.refresh()
-            if (onChanged) onChanged()
-          } else {
-            const first = r && Array.isArray(r.errors) && r.errors[0]
-            setMsg('保存失败：' + ((r && (r.error || (first && (first.msg || first.path)))) || '未知错误'))
-          }
-        } catch (e) { setMsg('保存失败：' + String(e && e.message != null ? e.message : e)) } finally { setBusy(false) }
-      }
-      return h('details', {
-        className: 'bf-group', open,
-        onToggle: (e) => {
-          const o = !!(e && e.currentTarget && e.currentTarget.open)
-          if (o !== open) setOpen(o)
-        },
-      },
-        h('summary', null, '回滚出口：legacy 直通（旧 personaPrompt）'),
-        h('div', { style: { marginTop: 8 } },
-          h('div', { className: 'bf-note', style: { marginBottom: 8 } },
-            '人设内容只在本页维护。这里留一个应急出口：卡链路整体不对劲时，把旧提示词填回来，'
-            + '本轮注入就回到 v1 的做法（一字不差）；清空即回到人设卡。'),
-          legacy ? h('div', { className: 'bf-banner warn', style: { marginBottom: 8 } },
-            h('span', null, '当前生效中：legacy 直通。本页的人设卡与编译预览不生效。')) : null,
-          h('textarea', {
-            value: val, 'aria-label': '旧人设提示词（legacy）',
-            placeholder: '一段正文，或一个文件路径（/绝对路径、~/…、Windows 盘符、preset:whale；填目录则读其中的 AGENTS.md）',
-            onChange: (e) => setText(e.target.value),
-          }),
-          h('div', { className: 'bf-edit-actions' },
-            h(Btn, { variant: 'primary', disabled: busy || val === cur, onClick: () => save(val) }, '保存并生效'),
-            h(Btn, { variant: 'ghost', disabled: busy || !cur, onClick: () => save('') }, '清空：回到人设卡'),
-            msg ? h('span', { className: 'bf-note' }, msg) : null,
-          ),
-        ),
-      )
-    }
-
-    function PersonaPage({ persona, initial, initialTab, ov }) {
-      const prevHook = usePoll(React.useCallback(() => cachedGet('/persona/preview'), []), 60000)
-      const exprHook = usePoll(React.useCallback(() => cachedGet('/persona/expression'), []), 60000)
-      const loreHook = usePoll(React.useCallback(() => cachedGet('/persona/lore'), []), 60000)
-      const checkupHook = usePoll(React.useCallback(() => cachedGet('/persona/checkup'), []), 60000)
-      const historyHook = usePoll(React.useCallback(() => cachedGet('/persona/history'), []), 60000)
-      const versHook = usePoll(React.useCallback(() => apiGet('/persona/versions'), []), 30000)
-      const [tab, setTab] = React.useState(PF_TAB_ALIAS[initialTab] || initialTab || 'card')
-      const [bucket, setBucket] = React.useState('')
-      const [loreId, setLoreId] = React.useState('')
-      const [busy, setBusy] = React.useState('')
-      const [msg, setMsg] = React.useState('')
-      const [jsonDraft, setJsonDraft] = React.useState(null)
-      const [jsonErr, setJsonErr] = React.useState('')
-      const [bankEditId, setBankEditId] = React.useState('')
-      const [bankDraft, setBankDraft] = React.useState(null)
-      const [loreDraft, setLoreDraft] = React.useState(null)
-      const [loreNew, setLoreNew] = React.useState(null)
-
-      const d = (persona && persona.data) || (initial && initial.persona) || {}
-      const health = d.health || {}
-      const act = d.active || {}
-      const presets = d.presets || []
-      const card = d.card || (initial && initial.card) || null
-      const pvRaw = prevHook.data || (initial && initial.preview) || null
-      const pv = pvRaw && pvRaw.ok === true ? pvRaw : null
-      const pvText = pv && typeof pv.text === 'string' ? pv.text : ''
-      const stats = pv?.stats || null
-      const per = Array.isArray(stats?.per) ? stats.per : []
-      const l0 = pv?.l0 || health.l0 || null
-      const st = pv?.state || null
-      const exprData = exprHook.data || (initial && initial.expression) || null
-      const loreData = loreHook.data || (initial && initial.lore) || null
-      const versData = versHook.data || (initial && initial.versions) || null
-      const mode = health.mode || 'missing'
-      const modeInfo = mode === 'card' ? { tone: 'ok', text: '卡（生效）' }
-        : mode === 'legacy' ? { tone: 'warn', text: 'legacy 直通' } : { tone: 'err', text: '人设缺失' }
-      const activeId = act.presetId || (health.detail || '').split('@')[0] || ''
-      const cur = presets.find((p) => p.id === activeId) || null
-      const legacy = mode === 'legacy'
-      const err = (persona && persona.error) || prevHook.error || ''
-      const l0checks = Array.isArray(l0?.checks) ? l0.checks : []
-      const l0pass = l0checks.filter((c) => c.level === 'pass').length
-      const buckets = (exprData && exprData.buckets) || {}
-      const bucketKeys = Object.keys(buckets)
-      const curBucket = bucketKeys.includes(bucket) ? bucket
-        : (bucketKeys.includes('question') ? 'question' : (bucketKeys[0] || ''))
-      const loreEntries = (loreData && loreData.entries) || []
-      const curLore = loreEntries.find((x) => x.id === loreId && !x.disabled)
-        || loreEntries.find((x) => !x.disabled) || loreEntries[0] || null
-      const versions = (versData && versData.versions) || []
-      // W5：页头一行 / 本轮注入读概览信封（由 ConsolePage 把 rt.data 传进来）；
-      // 体检 / 换卡对比读两个新端点（未就绪时 initial 里没有，页面走「正在连接…」空态）。
-      const ovd = ov || (initial && initial.ov) || null
-      const ckRaw = checkupHook.data || (initial && initial.checkup) || null
-      const ck = ckRaw && ckRaw.ok !== false ? ckRaw : null
-      const histRaw = historyHook.data || (initial && initial.history) || null
-      const hist = histRaw && histRaw.ok !== false ? histRaw : null
-      const inject = (ovd && ovd.round && ovd.round.personaInject) || null
-      const injectTag = (ovd && ovd.round && ovd.round.personaTag) || (inject && inject.personaTag) || ''
-      // W7-2：同一个概览信封里的 round.speakGate，不新增请求（缺失时 injectGate = null ⇒ 渲染「暂无数据」）
-      const injectGate = speakGateOf(ovd && ovd.round && ovd.round.speakGate)
-
-      const refreshAll = () => {
-        resetGetCache()   // 手动刷新要绕过 W4-4 的 30s 复用
-        if (persona && persona.refresh) persona.refresh()
-        prevHook.refresh(); exprHook.refresh(); loreHook.refresh(); versHook.refresh()
-        checkupHook.refresh(); historyHook.refresh()
-      }
-      const switchPreset = async (id) => {
-        setBusy(id); setMsg('')
-        try {
-          const r = await apiPost('/persona/preset?id=' + encodeURIComponent(id))
-          setMsg(r.ok ? '已切换到预设 ' + id : '切换失败：' + (r.error || '未知'))
-          if (r.ok) refreshAll()
-        } catch (e) { setMsg('切换失败：' + String(e?.message ?? e)) } finally { setBusy('') }
-      }
-      const saveCard = async () => {
-        setJsonErr(''); setMsg('')
-        let parsed = null
-        try { parsed = JSON.parse(jsonDraft == null ? JSON.stringify(card) : jsonDraft) } catch (e) {
-          setJsonErr('JSON 解析失败：' + String(e?.message ?? e)); return
-        }
-        setBusy('save')
-        try {
-          const r = await apiPut('/persona', { card: parsed })
-          if (!r.ok) {
-            setJsonErr((r.errors || []).map((x) => (x.path ? x.path + '：' : '') + x.msg).join('；') || r.error || '保存失败')
-          } else {
-            setMsg('已保存并生效' + (r.warnings && r.warnings.length ? '（' + r.warnings.length + ' 条提醒）' : ''))
-            refreshAll()
-          }
-        } catch (e) { setJsonErr('保存失败：' + String(e?.message ?? e)) } finally { setBusy('') }
-      }
-      const restore = async (name) => {
-        if (typeof window !== 'undefined' && window.confirm
-          && !window.confirm('回滚到 ' + name + '？当前卡会先存一份新快照。')) return
-        setBusy(name); setMsg('')
-        try {
-          const r = await apiPost('/persona/versions/restore', { name })
-          setMsg(r.ok ? '已回滚到 ' + name : '回滚失败：' + (r.error || '未知'))
-          if (r.ok) refreshAll()
-        } catch (e) { setMsg('回滚失败：' + String(e?.message ?? e)) } finally { setBusy('') }
-      }
-
-      const bankStartAdd = () => { setBankEditId('new'); setBankDraft({ text: '', source: '', heat: 0, status: 'active' }) }
-      const bankStartEdit = (e0) => { setBankEditId(e0.id); setBankDraft({ text: e0.text, source: e0.source || '', heat: e0.heat || 0 }) }
-      const bankSave = async () => {
-        setBusy('bankSave'); setMsg('')
-        try {
-          const p = bankEditId === 'new'
-            ? { action: 'add', form: curBucket, text: bankDraft.text, source: bankDraft.source, heat: Number(bankDraft.heat) || 0, status: bankDraft.status || 'active' }
-            : { action: 'edit', form: curBucket, id: bankEditId, text: bankDraft.text, source: bankDraft.source, heat: Number(bankDraft.heat) || 0 }
-          const r = await apiPost('/persona/expression', p)
-          if (!r.ok) setMsg('语料保存失败：' + (r.error || '未知'))
-          else { setMsg('语料库已更新'); setBankEditId(''); setBankDraft(null); refreshAll() }
-        } catch (e) { setMsg('语料保存失败：' + String(e?.message ?? e)) } finally { setBusy('') }
-      }
-      const bankToggle = async (e0) => {
-        setBusy('bt-' + e0.id); setMsg('')
-        try {
-          const r = await apiPost('/persona/expression', {
-            action: 'status', form: curBucket, id: e0.id, status: e0.status === 'active' ? 'candidate' : 'active',
+      const all = React.useMemo(() => {
+        const out = []
+        days.forEach((day, di) => {
+          (day.rounds || []).forEach((round, ri) => {
+            const rKey = 'r' + di + '_' + ri
+            // ⚠️ 行首必须以 ; 开头：上一行没有分号，`(` 会被解析成对上一行结果的函数调用
+            ;(round.items || []).forEach((item) => out.push({ day, round, rKey, iKey: rKey + ':' + (item.bvid || ''), item }))
           })
-          if (!r.ok) setMsg('切换失败：' + (r.error || '未知'))
-          else refreshAll()
-        } catch (e) { setMsg('切换失败：' + String(e?.message ?? e)) } finally { setBusy('') }
-      }
-      const bankRemove = async (e0) => {
-        if (typeof window !== 'undefined' && window.confirm && !window.confirm('删除这条语料？（软删除，可在回收站恢复）')) return
-        setBusy('br-' + e0.id); setMsg('')
-        try {
-          const r = await apiPost('/persona/expression', { action: 'remove', form: curBucket, id: e0.id })
-          if (!r.ok) setMsg('删除失败：' + (r.error || '未知'))
-          else { setMsg(r.soft === true ? '已移入回收站（可恢复）' : '已删除'); refreshAll() }
-        } catch (e) { setMsg('删除失败：' + String(e?.message ?? e)) } finally { setBusy('') }
-      }
-      /* W3-3：软删除留痕 —— 回收站里的条目可以恢复；「彻底删除」单独二次确认。 */
-      const bankRestore = async (e0) => {
-        setBusy('brr-' + e0.id); setMsg('')
-        try {
-          const r = await apiPost('/persona/expression', { action: 'restore', form: curBucket, id: e0.id })
-          setMsg(r.ok ? '已恢复' : '恢复失败：' + (r.error || '未知'))
-          if (r.ok) refreshAll()
-        } catch (e) { setMsg('恢复失败：' + String(e?.message ?? e)) } finally { setBusy('') }
-      }
-      const bankPurge = async (e0) => {
-        if (typeof window !== 'undefined' && window.confirm
-          && !window.confirm('彻底删除这条语料？删除后不可恢复。')) return
-        setBusy('brp-' + e0.id); setMsg('')
-        try {
-          const r = await apiPost('/persona/expression', { action: 'purge', form: curBucket, id: e0.id })
-          setMsg(r.ok ? '已彻底删除' : '彻底删除失败：' + (r.error || '未知'))
-          if (r.ok) refreshAll()
-        } catch (e) { setMsg('彻底删除失败：' + String(e?.message ?? e)) } finally { setBusy('') }
-      }
+        })
+        return out
+      }, [days])
+      const firstRound = all.length ? all[0].rKey : ''
+      const firstItem = all.length ? all[0].iKey : ''
 
-      const loreStartEdit = () => {
-        if (!curLore) return
-        setLoreNew(null)
-        setLoreDraft({ keys: (curLore.keys || []).join(', '), oneLine: curLore.oneLine || '', body: curLore.body || '' })
+      /* 状态合并顺序：持久化的（主人操作过的）> 深链目标 > 默认值 */
+      const saved = ui || {}
+      const st = {
+        filter: saved.filter || (target && target.filter) || 'all',
+        q: saved.q || '',
+        open: { ...(saved.open || {}) }, rounds: { ...(saved.rounds || {}) },
+        skip: { ...(saved.skip || {}) }, tech: { ...(saved.tech || {}) },
       }
-      const loreStartAdd = () => { setLoreDraft(null); setLoreNew({ id: '', keys: '', oneLine: '', body: '' }) }
-      const loreSave = async () => {
-        setBusy('loreSave'); setMsg('')
-        try {
-          if (loreNew) {
-            const r = await apiPost('/persona/lore', { action: 'add', id: loreNew.id, keys: loreNew.keys, oneLine: loreNew.oneLine })
-            if (!r.ok) { setMsg('新增失败：' + (r.error || '未知')); return }
-            if (String(loreNew.body || '').trim()) {
-              const r2 = await apiPut('/persona/lore', { id: String(loreNew.id).trim(), body: loreNew.body })
-              if (!r2.ok) { setMsg('索引已建，但正文保存失败：' + (r2.error || '未知')); refreshAll(); return }
-            }
-            setMsg('见闻已新增'); setLoreNew(null); refreshAll(); return
-          }
-          if (!curLore || !loreDraft) return
-          const r = await apiPost('/persona/lore', { action: 'edit', id: curLore.id, keys: loreDraft.keys, oneLine: loreDraft.oneLine })
-          if (!r.ok) { setMsg('索引保存失败：' + (r.error || '未知')); return }
-          const r2 = await apiPut('/persona/lore', { id: curLore.id, body: loreDraft.body })
-          if (!r2.ok) { setMsg('索引已存，但正文保存失败：' + (r2.error || '未知')); refreshAll(); return }
-          setMsg('见闻已保存'); setLoreDraft(null); refreshAll()
-        } catch (e) { setMsg('保存失败：' + String(e?.message ?? e)) } finally { setBusy('') }
+      if (target && target.bvid) {
+        all.forEach((x) => { if (x.item.bvid === target.bvid) { st.open[x.iKey] = true; st.rounds[x.rKey] = true } })
       }
-      const loreRemove = async (id) => {
-        if (typeof window !== 'undefined' && window.confirm
-          && !window.confirm('删除见闻「' + id + '」？（软删除，可在回收站恢复；已落盘的正文文件保留）')) return
-        setBusy('lr-' + id); setMsg('')
-        try {
-          const r = await apiPost('/persona/lore', { action: 'remove', id })
-          if (!r.ok) setMsg('删除失败：' + (r.error || '未知'))
-          else { setMsg(r.soft === true ? '已移入回收站（可恢复）' : '已删除'); setLoreId(''); setLoreDraft(null); refreshAll() }
-        } catch (e) { setMsg('删除失败：' + String(e?.message ?? e)) } finally { setBusy('') }
+      if (st.rounds[firstRound] === undefined && !saved.rounds) st.rounds[firstRound] = true
+      if (st.open[firstItem] === undefined && !saved.open && !target) st.open[firstItem] = true
+
+      const q = st.q.trim().toLowerCase()
+      const hit = (x) => itemMatches(x.item, st.filter)
+        && (!q || [x.item.title, x.item.author, x.item.bvid].some((v) => String(v || '').toLowerCase().includes(q)))
+      /* 搜索 / 筛选命中的轮要自动拉开，否则结果藏在收起的轮里看不见；主人手动收起过的（false）不强行拉开 */
+      if (st.filter !== 'all' || q) {
+        all.forEach((x) => { if (hit(x) && st.rounds[x.rKey] === undefined) st.rounds[x.rKey] = true })
       }
-      const loreRestore = async (id) => {
-        setBusy('lrr-' + id); setMsg('')
-        try {
-          const r = await apiPost('/persona/lore', { action: 'restore', id })
-          setMsg(r.ok ? '已恢复' : '恢复失败：' + (r.error || '未知'))
-          if (r.ok) refreshAll()
-        } catch (e) { setMsg('恢复失败：' + String(e?.message ?? e)) } finally { setBusy('') }
-      }
-      const lorePurge = async (id) => {
-        if (typeof window !== 'undefined' && window.confirm
-          && !window.confirm('彻底删除见闻「' + id + '」？删除后不可恢复。')) return
-        setBusy('lrp-' + id); setMsg('')
-        try {
-          const r = await apiPost('/persona/lore', { action: 'purge', id })
-          setMsg(r.ok ? '已彻底删除' : '彻底删除失败：' + (r.error || '未知'))
-          if (r.ok) { setLoreId(''); setLoreDraft(null); refreshAll() }
-        } catch (e) { setMsg('彻底删除失败：' + String(e?.message ?? e)) } finally { setBusy('') }
+      const counts = {}
+      for (const [k] of ACT_FILTERS) counts[k] = k === 'all' ? all.length : all.filter((x) => itemMatches(x.item, k)).length
+      const shown = all.filter(hit)
+
+      st.onReport = onReportDay
+      st.onToggle = (bag, key) => patch({ [bag]: { ...st[bag], [key]: !st[bag][key] } })
+
+      const seg = h('div', { className: 'bf-seg', role: 'tablist', 'aria-label': '记录视图' },
+        REC_VIEWS.map(([k, label]) =>
+          h('button', { key: k, role: 'tab', 'aria-selected': String(view === k), onClick: () => onView && onView(k) }, label)))
+      const tools = h('div', { className: 'bf-tools' }, seg, h(Sp),
+        view === 'feed'
+          ? h('div', { style: { width: 260 } }, h(SearchInput, { value: st.q, onChange: (v) => patch({ q: v }), placeholder: '搜标题 / UP 主 / BV 号', ariaLabel: '搜索记录' }))
+          : null)
+
+      if (view === 'reports') {
+        return h('div', null, tools, h(ReportsView, { initial: initial && initial.reports, day: reportDay, onDay: onReportDay }))
       }
 
-      const identity = (cur ? (cur.name || cur.id) : (card ? card.name : '未加载')) +
-        (cur?.version ? ' @' + cur.version : '') + ' · ' + modeInfo.text +
-        (l0checks.length ? ' · L0 ' + l0pass + '/' + l0checks.length : '') +
-        (stats ? ' · ' + stats.total + '/' + stats.totalMax + ' 字符' : '')
-      const head = h(PageHeader, {
-        title: PAGE_TITLE.persona,
-        // intro 只留一句话（这页能干什么）；「现在是谁/什么版本/多少字」是状态，挪到工具条，别把页头挤成两行
-        intro: PAGE_INTRO.persona,
-      },
-        h('span', { className: 'bf-note' }, identity),
-        msg ? h('span', { className: 'bf-note' }, msg) : null,
-        h(IconBtn, { label: '刷新人设数据', onClick: refreshAll }, '⟳'),
-      )
+      let body = null
+      if (!days.length) {
+        body = fetchError
+          ? h('div', { className: 'bf-banner error', role: 'alert' }, h('span', null, '活动数据读取失败：' + fetchError))
+          : h(Card, null, h(EmptyState, { title: '还没有活动记录',
+              text: '跑一轮值班后，它看过的每条视频、说过的每句话都会出现在这里。' }))
+      } else if (!shown.length) {
+        body = h(Card, null, h(EmptyState, {
+          text: q ? '没有匹配的记录；换个关键词，或清空搜索。' : '这个筛选下还没有记录；换个类型看看。',
+        }))
+      } else {
+        body = []
+        let lastDay = null
+        days.forEach((day, di) => {
+          let dayNode = null
+          const label = relDayLabel(day.date)
+          if (label !== lastDay) { dayNode = h('div', { className: 'bf-daysep', key: 'd' + di }, label, h('span', { className: 'bf-note' }, day.date)); lastDay = label }
+          const groups = []
+          ;(day.rounds || []).forEach((round, ri) => {
+            const rKey = 'r' + di + '_' + ri
+            const items = shown.filter((x) => x.rKey === rKey).map((x) => x.item)
+            if (items.length) groups.push(h(RoundGroup, { key: rKey, round, day, dayLabel: label, rKey, items, invisibleRpids, st, onUi: patch }))
+          })
+          if (groups.length) { if (dayNode) body.push(dayNode); body.push(...groups) }
+        })
+      }
 
-      const tabs = h('div', { className: 'bf-tabs', role: 'tablist', 'aria-label': '人设子页' },
-        PERSONA_TABS.map(([k, label]) => h('button', {
-          key: k, role: 'tab', 'aria-selected': String(tab === k), onClick: () => setTab(k),
-        }, label)),
-      )
-
-      /* ═══ W5 人设页四个「回答」：页头一行 / 本轮实际注入 / 体检 / 换卡对比 ═══
-       * 数据源：/persona + 概览 round.personaTag|personaInject（已有）；
-       *        /persona/checkup + /persona/history（新端点，未就绪时 initial 里没有 ⇒ 空态）。
-       * 每块都两态：「正在连接…」（首帧未到）/「暂无数据」（到了但没内容），不许谎报。 */
-
-      /* ── ① 页头一行：这个号现在是谁 ── */
-      const whoName = cur ? (cur.name || cur.id) : (card ? (card.name || card.id) : '')
-      const whoVersion = cur?.version || card?.version || ''
-      const whoNow = whoName ? whoName + (whoVersion ? ' @' + whoVersion : '') : ''
-      const whoLine = h('div', {
-        className: 'bf-tools', 'data-block': 'persona-who',
-        style: {
-          padding: '10px 14px', border: '.5px solid var(--border-l2)',
-          borderRadius: 12, background: 'var(--bg-layer-1)',
-        },
-      },
-        h('span', { className: 'bf-note' }, '现在是谁'),
-        whoNow
-          ? h('span', { className: 'bf-strong', style: { fontSize: 13, lineHeight: '20px' } }, whoNow)
-          : h('span', { className: 'bf-note' }, '正在连接…'),
-        whoNow ? h(Pill, { tone: mode === 'card' ? 'ok' : mode === 'legacy' ? 'warn' : 'err' }, modeInfo.text) : null,
-        h(Sp),
-        h('span', { className: 'bf-note' }, '上轮注入'),
-        injectTag
-          ? h('span', { className: 'bf-note st' }, injectTag)
-          : h('span', { className: 'bf-note' }, ovd ? '暂无数据' : '正在连接…'),
-        inject && Number(inject.totalMax)
-          ? h('span', { className: 'bf-pf-num' },
-              (Number(inject.total) || 0) + ' / ' + Number(inject.totalMax) + ' 字符')
-          : null,
-      )
-
-      /* ── ② 本轮实际注入：五块进度条 + 命中见闻 + 降级徽标 ── */
-      const injectLayers = inject && Array.isArray(inject.layers) ? inject.layers : []
-      const injectHits = inject && Array.isArray(inject.hits) ? inject.hits : []
-      const injectDegraded = inject && Array.isArray(inject.degraded) ? inject.degraded : []
-      const injectNotes = inject && Array.isArray(inject.notes) ? inject.notes : []
-      const injectCard = h('div', { 'data-block': 'persona-inject' },
-        h(Card, null,
-          h('div', { className: 'bf-card-head' },
-            h('span', { className: 'bf-card-title' }, '本轮实际注入'),
-            h('span', { className: 'bf-card-note' },
-              inject
-                ? (injectTag || '未知') + ' · 合计 ' + (Number(inject.total) || 0)
-                  + ' / ' + (Number(inject.totalMax) || 0) + ' 字符'
-                : ovd ? '暂无数据' : '正在连接…'),
-            h(Sp),
-            inject && Number(inject.totalMax) && Number(inject.total) > Number(inject.totalMax)
-              ? h(Tag, { kind: 'err' }, '超预算') : null,
-          ),
-          inject
-            ? h('div', null,
-                injectLayers.length
-                  ? injectLayers.map((l) => h('div', { className: 'bf-pf-budget', key: l.name },
-                      h('span', { className: 'bf-note' }, PF_BLOCK_LABEL[l.name] || l.name),
-                      h('div', { className: 'bf-bar' }, h('i', {
-                        className: Number(l.max) && Number(l.chars) > Number(l.max) ? 'over'
-                          : Number(l.max) && Number(l.chars) > Number(l.max) * 0.9 ? 'warn' : '',
-                        style: {
-                          width: Math.min(100, Math.round(
-                            ((Number(l.chars) || 0) / (Number(l.max) || 1)) * 100,
-                          )) + '%',
-                        },
-                      })),
-                      h('span', { className: 'bf-pf-num' }, (Number(l.chars) || 0) + '/' + (Number(l.max) || 0)),
-                    ))
-                  : h('div', { className: 'bf-note' }, '这轮没有分块统计（旧版账本事件）。'),
-                h('div', { className: 'bf-tools', style: { marginTop: 10 } },
-                  h('span', { className: 'bf-note' }, '命中'),
-                  injectHits.length
-                    ? injectHits.map((x, i) => h(Tag, { kind: 'cmt', key: i },
-                        (PF_HIT_LABEL[(x && x.kind)] || (x && x.kind) || '') + ' ' + String((x && x.id) || '')))
-                    : h('span', { className: 'bf-note' }, '无'),
-                  h(Sp),
-                  injectDegraded.length
-                    ? injectDegraded.map((d0, i) => h(Tag, { kind: 'warn', key: i },
-                        '降级 ' + String(d0 == null ? '' : d0)))
-                    : h(Tag, { kind: 'rep' }, '无降级'),
-                ),
-                inject.guard
-                  ? h('div', { className: 'bf-pf-sub' },
-                      '守卫：' + (inject.guard.level || 'ok')
-                      + (Number(inject.guard.len)
-                        ? ' · ' + inject.guard.len + ' / 软线 ' + (inject.guard.softMax || '—')
-                          + ' / 硬线 ' + (inject.guard.hardMax || '—')
-                        : ''))
-                  : null,
-                injectNotes.length
-                  ? h('div', { className: 'bf-pf-sub' },
-                      injectNotes.map((n, i) => h('div', { key: i }, '· ' + String(n == null ? '' : n))))
-                  : null,
-              )
-            : h('div', { className: 'bf-note' },
-                ovd ? '这轮账本里还没有 persona-inject 记录（未走卡链路或还没跑完）。' : '正在连接…'),
-          /* W7-2 发言门控一行：解释这轮为什么说 / 不说（与被注入的口径同源，不新增请求） */
-          h('div', {
-            className: 'bf-tools', 'data-block': 'persona-gate',
-            style: { marginTop: 10, paddingTop: 8, borderTop: '.5px solid var(--border-l2)' },
-          },
-            h('span', { className: 'bf-note st' }, '发言门控'),
-            injectGate
-              ? h(React.Fragment, null,
-                  h(SpeakGateTags, { gate: injectGate }),
-                  injectGate.reason ? h('span', { className: 'bf-note' }, '· ' + injectGate.reason) : null,
-                  injectGate.featText ? h('span', { className: 'bf-note' }, '· ' + injectGate.featText) : null,
-                )
-              : h('span', { className: 'bf-note' }, ovd ? '暂无数据' : '正在连接…'),
-          ),
-        ),
-      )
-
-      /* ── ③ 体检：说话还像它吗（近 N 条 vs 52,464 条基线） ── */
-      const ckMetrics = (ck && ck.metrics) || null
-      const ckN = Number(ck && ck.n) || 0
-      const ckMetric = (k) => Number(ckMetrics && ckMetrics[k]) || 0
-      // 至少有一个已知指标才算「有数据」；半截 metrics 按暂无数据处理，别渲染一排 0 假装体检过
-      const ckHasMetrics = !!ckMetrics && ['medianChars', 'periodPerComment', 'emojiRatio', 'questionRatio', 'avoidHits']
-        .some((k) => Number.isFinite(Number(ckMetrics[k])))
-      const ckView = PF_CHECKUP_VERDICT[(ck && ck.verdict && ck.verdict.level) || 'ok'] || PF_CHECKUP_VERDICT.ok
-      const ckSamples = (ck && Array.isArray(ck.samples) ? ck.samples : [])
-        .filter((s0) => s0 && typeof s0 === 'object')
-      const ckReasons = ck && ck.verdict && Array.isArray(ck.verdict.reasons) ? ck.verdict.reasons : []
-      const checkupCard = h('div', { 'data-block': 'persona-checkup' },
-        h(Card, null,
-          h('div', { className: 'bf-card-head' },
-            h('span', { className: 'bf-card-title' }, '体检'),
-            h('span', { className: 'bf-card-note' },
-              ck && ckN
-                ? '近 ' + ckN + ' 条 vs 52,464 条基线 · 窗口 ' + (Number(ck.windowDays) || 14) + ' 天'
-                : ck ? '暂无数据' : '正在连接…'),
-            h(Sp),
-            ck && ckN ? h(Tag, { kind: ckView.kind }, ckView.text) : null,
-          ),
-          !ck || !ckN || !ckHasMetrics
-            ? h('div', { className: 'bf-note' },
-                ck ? '暂无数据' + (ckReasons[0] ? '：' + ckReasons[0] : '') : '正在连接…')
-            : h('div', null,
-                h('div', { className: 'bf-grid-4' },
-                  h(Metric, { label: '中位字数', value: String(ckMetric('medianChars')) + ' 字', foot: '基线 19 字' }),
-                  h(Metric, { label: '句号 / 条', value: ckMetric('periodPerComment').toFixed(3), foot: '基线 0.170' }),
-                  h(Metric, { label: '表情占比', value: pctText(ckMetric('emojiRatio')), foot: '基线 31.4%' }),
-                  h(Metric, { label: '问号占比', value: pctText(ckMetric('questionRatio')), foot: '基线 7.4%' }),
-                ),
-                h('div', { className: 'bf-tools', style: { marginTop: 8 } },
-                  h('span', { className: 'bf-note' }, '禁用词命中 ' + pctText(ckMetric('avoidHits')) + '（基线 0）'),
-                  h(Sp),
-                  h('span', { className: 'bf-note' }, '样本 ' + ckN + ' 条'),
-                ),
-                ckReasons.length
-                  ? h('div', { style: { marginTop: 8 } },
-                      ckReasons.map((r, i) => h('div', { className: 'bf-note', key: i }, '· ' + r)))
-                  : h('div', { className: 'bf-note', style: { marginTop: 8 } }, '各项指标都在基线附近。'),
-                ckSamples.length
-                  ? h('div', { style: { marginTop: 8 } }, ckSamples.slice(0, 5).map((s0, i) => h('div', {
-                      key: (s0.bvid || '') + i,
-                      style: { padding: '6px 0', borderTop: i ? '.5px solid var(--border-l2)' : 0 },
-                    },
-                      h('div', { style: { fontSize: 13, lineHeight: '20px' } }, (i + 1) + '. ' + String(s0.text || '')),
-                      h('div', { className: 'bf-note' },
-                        [s0.bvid || '', s0.t ? hhmm(s0.t) : ''].filter(Boolean).join(' · ')),
-                    )))
-                  : null,
-              ),
-        ),
-      )
-
-      /* ── ④ 换卡对比：改了卡有变好吗（按 personaTag 分组，各 3 条评论 + 赞） ── */
-      const histTags = (hist && Array.isArray(hist.tags) ? hist.tags : [])
-        .filter((g) => g && typeof g === 'object')
-      const historyCard = h('div', { 'data-block': 'persona-history' },
-        h(Card, null,
-          h('div', { className: 'bf-card-head' },
-            h('span', { className: 'bf-card-title' }, '换卡对比'),
-            h('span', { className: 'bf-card-note' },
-              histTags.length
-                ? histTags.length + ' 组人设 · 每组近 3 条评论 + 赞'
-                : hist ? '暂无数据' : '正在连接…'),
-          ),
-          histTags.length
-            ? h('div', { className: 'bf-grid-2' }, histTags.map((g) => h('div', {
-                key: String(g.personaTag || ''),
-                style: {
-                  border: '.5px solid var(--border-l2)', borderRadius: 12,
-                  padding: '10px 12px', background: 'var(--bg-layer-1)',
-                },
-              },
-                h('div', { className: 'bf-tools' },
-                  h('span', { className: 'bf-strong', style: { fontSize: 13, lineHeight: '20px' } },
-                    String(g.personaTag || '未知')),
-                  h(Sp),
-                  h('span', { className: 'bf-note' },
-                    (Number(g.rounds) || 0) + ' 轮 · 赞 ' + (Number(g.likes) || 0)),
-                  g.lastAt ? h('span', { className: 'bf-note' }, hhmm(g.lastAt)) : null,
-                ),
-                (Array.isArray(g.samples) ? g.samples : []).filter((s0) => s0 && typeof s0 === 'object').length
-                  ? (Array.isArray(g.samples) ? g.samples : [])
-                      .filter((s0) => s0 && typeof s0 === 'object').map((s0, i) => h('div', {
-                      key: i, style: { padding: '6px 0', borderTop: '.5px solid var(--border-l2)' },
-                    },
-                      h('div', { style: { fontSize: 13, lineHeight: '20px' } }, String(s0.text || '')),
-                      h('div', { className: 'bf-note' }, (s0.bvid || '') + ' · 赞 ' + (Number(s0.likes) || 0)),
-                    ))
-                  : h('div', { className: 'bf-note', style: { marginTop: 6 } }, '这版人设还没有评论样本。'),
-              )))
-            : h('div', { className: 'bf-note' },
-                hist ? '还没有 persona-inject 归因数据（跑过卡轮后出现）。' : '正在连接…'),
-        ),
-      )
-
-      const budgetCard = h(Card, null,
-        h('div', { className: 'bf-card-head' },
-          h('span', { className: 'bf-card-title' }, '五块预算'),
-          h('span', { className: 'bf-card-note' }, stats ? '合计 ' + stats.total + ' / ' + stats.totalMax : '等待编译数据'),
-        ),
-        per.length
-          ? per.map((x) => h('div', { className: 'bf-pf-budget', key: x.name },
-              h('span', { className: 'bf-note' }, PF_BLOCK_LABEL[x.name] || x.name),
-              h('div', { className: 'bf-bar' }, h('i', {
-                className: x.len > x.max ? 'over' : x.len > x.max * 0.9 ? 'warn' : '',
-                style: { width: Math.min(100, Math.round((x.len / (x.max || 1)) * 100)) + '%' },
-              })),
-              h('span', { className: 'bf-pf-num' }, x.len + '/' + x.max),
-            ))
-          : h('div', { className: 'bf-note' }, '暂无编译数据'),
-      )
-
-      /* ── ① 人设卡 ── */
-      const presetCard = h(Card, null,
-        h('div', { className: 'bf-card-head' },
-          h('span', { className: 'bf-card-title' }, '预设'),
-          h('span', { className: 'bf-card-note' }, presets.length + ' 个内置 · 当前 ' + (activeId || '—')),
-        ),
-        h('div', { className: 'bf-list' }, presets.map((p) => h('div', {
-          key: p.id,
-          style: { display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderTop: '.5px solid var(--border-l2)' },
-        },
-          h('div', { style: { minWidth: 0, flex: 1 } },
-            h('div', { className: 'bf-strong', style: { fontSize: 13, lineHeight: '20px' } },
-              (p.name || p.id) + (p.version ? ' @' + p.version : '')),
-            h('div', { className: 'bf-note' }, p.oneLiner || ''),
-          ),
-          p.id === activeId && !legacy
-            ? h(Pill, { tone: 'ok' }, '生效中')
-            : h(Btn, {
-                small: true, variant: p.id === activeId ? 'ghost' : 'primary', disabled: !!busy,
-                onClick: () => switchPreset(p.id),
-              }, p.id === activeId ? '重新应用' : '应用'),
-        ))),
-        legacy ? h('div', { className: 'bf-note', style: { marginTop: 8 } },
-          'legacy 模式下切预设只改 active.json，不影响本轮注入。') : null,
-      )
-
-      const cardTab = h('div', { className: 'bf-pagebody' },
-        presetCard,
-        h(Card, { p0: true },
-          h('div', { className: 'bf-card-head' },
-            h('span', { className: 'bf-card-title' }, legacy ? '人设卡（当前未生效）' : '人设卡'),
-            h('span', { className: 'bf-card-note' },
-              card ? (card.id + '@' + card.version + ' · ' + (card.license || '')) : '未加载'),
-          ),
-          card
-            ? h('div', null,
-                h('div', { style: { fontSize: 13, lineHeight: '20px' } }, card.identity && card.identity.oneLiner || ''),
-                h('div', { className: 'bf-pf-sub' }, (card.identity && card.identity.background) || ''),
-                [['identity', '身份'], ['voice', '口吻'], ['mindset', '心态'], ['taste', '品味'], ['stance', '立场'],
-                 ['redlines', '红线'], ['canon', '被问到'], ['loreIndex', '见闻索引'], ['samples', '示例']]
-                  .map(([k, label]) => {
-                    const val = card[k]
-                    const txt = JSON.stringify(val, null, 2) || ''
-                    return h('details', { className: 'bf-group', key: k },
-                      h('summary', null, label + ' · ' + (JSON.stringify(val) || '').length + ' 字符'),
-                      h('pre', { className: 'bf-doc', style: { marginTop: 8, maxHeight: 240 } }, txt),
-                    )
-                  }),
-              )
-            : h('div', { className: 'bf-note' }, '人设卡未加载；检查 active.json / preset。'),
-        ),
-        budgetCard,
-        h('details', { className: 'bf-group' },
-          h('summary', null, '高级：JSON 编辑（保存写入用户卡并留版本快照）'),
-          h('div', { style: { marginTop: 8 } },
-            h('textarea', {
-              className: 'bf-json', 'aria-label': '人设卡 JSON',
-              value: jsonDraft == null ? JSON.stringify(card || {}, null, 2) : jsonDraft,
-              onChange: (e) => setJsonDraft(e.target.value),
-            }),
-            jsonErr ? h('div', { className: 'bf-inline-err', style: { marginTop: 8 } }, jsonErr) : null,
-            h('div', { className: 'bf-edit-actions' },
-              h(Btn, { variant: 'primary', disabled: !card || !!busy, onClick: saveCard }, '保存并生效'),
-              h(Btn, {
-                variant: 'ghost', disabled: jsonDraft == null,
-                onClick: () => { setJsonDraft(null); setJsonErr('') },
-              }, '重置为当前卡'),
-            ),
-            h('div', { className: 'bf-pf-sub' },
-              '保存会校验 schema + L0 前六条（红线三件套/禁止句/手段表/词频/矛盾/示例），失败返回字段级错误。'),
-          ),
-        ),
-        h(LegacyFallback, { legacy, onChanged: refreshAll }),
-      )
-
-      /* ── ② 素材库（语料 + 见闻） ── */
-      const bankEntries = (buckets[curBucket] || [])
-      const bankDisabled = bankEntries.filter((e) => e.disabled === true)
-      const bankCard = h(Card, null,
-        h('div', { className: 'bf-card-head' },
-          h('span', { className: 'bf-card-title' }, '语料库'),
-          h('span', { className: 'bf-card-note' },
-            '逐字真实素材 · 注入时只学手感' + (bankDisabled.length ? ' · 回收站 ' + bankDisabled.length : '')),
-          h(Sp),
-          h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: bankStartAdd }, '＋ 新增'),
-        ),
-        bucketKeys.length ? h('div', { className: 'bf-buckets' },
-          bucketKeys.map((k) => h('button', {
-            key: k, className: 'bf-bucket', 'aria-pressed': String(k === curBucket), onClick: () => setBucket(k),
-          }, h('b', null, k, h('span', { style: { marginLeft: 'auto' } },
-            (buckets[k] || []).filter((e) => e.status === 'active').length + '/' + (buckets[k] || []).length)),
-             h('div', { className: 'm' }, (buckets[k] || []).length >= 20 ? '够用（≥20）' : '不足 20 条 · 待扩'))),
-        ) : h('div', { className: 'bf-note' }, '还没有表达库数据。'),
-        h('div', { style: { marginTop: 10 } },
-          h('div', { className: 'bf-note', style: { marginBottom: 6 } },
-            '桶：' + (curBucket || '—') + ' · ' + bankEntries.length + ' 条'),
-          bankEditId === 'new' && bankDraft ? h('div', { className: 'bf-edit-box' },
-            h('textarea', {
-              value: bankDraft.text, placeholder: '逐字语料（录入真人说的话）',
-              'aria-label': '语料正文',
-              onChange: (e) => setBankDraft({ ...bankDraft, text: e.target.value }),
-            }),
-            h('div', { className: 'bf-edit-actions' },
-              h('input', {
-                className: 'bf-input', style: { flex: 1, minWidth: 160 }, value: bankDraft.source,
-                placeholder: '来源（可选）', 'aria-label': '来源',
-                onChange: (e) => setBankDraft({ ...bankDraft, source: e.target.value }),
-              }),
-              h(Num, { value: Number(bankDraft.heat ?? 0), label: 'heat', onChange: (v) => setBankDraft({ ...bankDraft, heat: v }) }),
-              h(Btn, { small: true, disabled: !!busy || !String(bankDraft.text || '').trim(), onClick: bankSave }, '保存'),
-              h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => { setBankEditId(''); setBankDraft(null) } }, '取消'),
-            ),
-          ) : null,
-          bankEntries.length
-            ? bankEntries.map((e, i) => h('div', {
-                key: e.id || i, style: { padding: '9px 0', borderTop: '.5px solid var(--border-l2)' },
-              },
-                e.disabled === true ? h('div', { style: { opacity: .55 } },
-                  h('div', { style: { fontSize: 13, lineHeight: '20px', textDecoration: 'line-through' } }, e.text),
-                  h('div', { className: 'bf-tools', style: { marginTop: 2 } },
-                    h('span', { className: 'bf-note' }, (e.source || '') + ' · 已删除（回收站）'),
-                    h(Sp),
-                    h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => bankRestore(e) }, '恢复'),
-                    h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => bankPurge(e) }, '彻底删除'),
-                  ),
-                ) : bankEditId === e.id && bankDraft ? h('div', null,
-                  h('textarea', {
-                    value: bankDraft.text, 'aria-label': '语料正文',
-                    onChange: (ev) => setBankDraft({ ...bankDraft, text: ev.target.value }),
-                  }),
-                  h('div', { className: 'bf-edit-actions' },
-                    h('input', {
-                      className: 'bf-input', style: { flex: 1, minWidth: 160 }, value: bankDraft.source,
-                      placeholder: '来源', 'aria-label': '来源',
-                      onChange: (ev) => setBankDraft({ ...bankDraft, source: ev.target.value }),
-                    }),
-                    h(Num, { value: Number(bankDraft.heat ?? 0), label: 'heat', onChange: (v) => setBankDraft({ ...bankDraft, heat: v }) }),
-                    h(Btn, { small: true, disabled: !!busy, onClick: bankSave }, '保存'),
-                    h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => { setBankEditId(''); setBankDraft(null) } }, '取消'),
-                  ),
-                ) : h('div', null,
-                  h('div', { style: { fontSize: 13, lineHeight: '20px' } }, e.text),
-                  h('div', { className: 'bf-tools', style: { marginTop: 2 } },
-                    h('span', { className: 'bf-note' },
-                      (e.source || '') + ' · len ' + (e.len || 0) + ' · ' + (e.status || '') + ' · heat ' + (e.heat || 0)),
-                    h(Sp),
-                    h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => bankToggle(e) },
-                      e.status === 'active' ? '停用' : '启用'),
-                    h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => bankStartEdit(e) }, '改'),
-                    h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => bankRemove(e) }, '删'),
-                  ),
-                ),
-              ))
-            : h('div', { className: 'bf-note' }, '这个桶还是空的。'),
-        ),
-      )
-
-      const loreDisabled = loreEntries.filter((e) => e.disabled === true)
-      const loreCard = h(Card, null,
-        h('div', { className: 'bf-card-head' },
-          h('span', { className: 'bf-card-title' }, '见闻库'),
-          h('span', { className: 'bf-card-note' },
-            loreEntries.length + ' 条 · 索引常驻，正文命中才读'
-            + (loreDisabled.length ? ' · 回收站 ' + loreDisabled.length : '')),
-          h(Sp),
-          h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: loreStartAdd }, '＋ 新增'),
-        ),
-        h('div', { className: 'bf-split' },
-          h('div', null,
-            loreNew ? h('div', { className: 'bf-edit-box' },
-              h('input', {
-                className: 'bf-input', style: { width: '100%' }, value: loreNew.id,
-                placeholder: 'id（字母数字-连字符，如 night-market）', 'aria-label': '见闻 id',
-                onChange: (e) => setLoreNew({ ...loreNew, id: e.target.value }),
-              }),
-              h('input', {
-                className: 'bf-input', style: { width: '100%', marginTop: 6 }, value: loreNew.keys,
-                placeholder: '触发词，逗号分隔', 'aria-label': '触发词',
-                onChange: (e) => setLoreNew({ ...loreNew, keys: e.target.value }),
-              }),
-              h('input', {
-                className: 'bf-input', style: { width: '100%', marginTop: 6 }, value: loreNew.oneLine,
-                placeholder: '一行摘要（≤40 字，会注入 prompt）', 'aria-label': '一行摘要',
-                onChange: (e) => setLoreNew({ ...loreNew, oneLine: e.target.value }),
-              }),
-              h('textarea', {
-                style: { marginTop: 6, minHeight: 80 }, value: loreNew.body,
-                placeholder: '正文（可选；不注入）', 'aria-label': '见闻正文',
-                onChange: (e) => setLoreNew({ ...loreNew, body: e.target.value }),
-              }),
-              h('div', { className: 'bf-edit-actions' },
-                h(Btn, { small: true, disabled: !!busy || !String(loreNew.id || '').trim(), onClick: loreSave }, '创建'),
-                h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => setLoreNew(null) }, '取消'),
-              ),
-            ) : null,
-            loreEntries.length
-              ? loreEntries.map((e) => h('div', {
-                  key: e.id, style: { display: 'flex', alignItems: 'center', gap: 6, padding: '4px 0', opacity: e.disabled ? .55 : 1 },
-                },
-                  e.disabled === true ? h('div', {
-                    className: 'bf-list-btn', style: { flex: 1, minWidth: 0, cursor: 'default' },
-                  }, h('span', { className: 'l', style: { textDecoration: 'line-through' } }, e.id),
-                     h('span', { className: 'm' }, '已删除')) : h('button', {
-                    className: 'bf-list-btn', style: { flex: 1, minWidth: 0 },
-                    'aria-current': String((curLore || {}).id === e.id),
-                    onClick: () => { setLoreId(e.id); setLoreDraft(null) },
-                  }, h('span', { className: 'l' }, e.id),
-                     h('span', { className: 'm' }, e.usedToday ? '今天用过' : '可用')),
-                  e.disabled === true
-                    ? h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => loreRestore(e.id) }, '恢复')
-                    : h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => loreRemove(e.id) }, '删'),
-                  e.disabled === true
-                    ? h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => lorePurge(e.id) }, '彻底删除')
-                    : null,
-                ))
-              : h('div', { className: 'bf-note' }, '卡里还没有 loreIndex。'),
-          ),
-          h('div', null,
-            h('div', { className: 'bf-card-head' },
-              h('span', { className: 'bf-card-title' }, '正文（不注入，命中才读）'),
-              h('span', { className: 'bf-card-note' }, curLore ? curLore.chars + ' 字符' : ''),
-              h(Sp),
-              curLore && !loreDraft && !loreNew
-                ? h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: loreStartEdit }, '编辑') : null,
-            ),
-            curLore && loreDraft ? h('div', null,
-              h('input', {
-                className: 'bf-input', style: { width: '100%' }, value: loreDraft.keys,
-                placeholder: '触发词，逗号分隔', 'aria-label': '触发词',
-                onChange: (e) => setLoreDraft({ ...loreDraft, keys: e.target.value }),
-              }),
-              h('input', {
-                className: 'bf-input', style: { width: '100%', marginTop: 6 }, value: loreDraft.oneLine,
-                placeholder: '一行摘要（≤40 字，会注入 prompt）', 'aria-label': '一行摘要',
-                onChange: (e) => setLoreDraft({ ...loreDraft, oneLine: e.target.value }),
-              }),
-              h('textarea', {
-                style: { marginTop: 6, minHeight: 180 }, value: loreDraft.body, 'aria-label': '见闻正文',
-                onChange: (e) => setLoreDraft({ ...loreDraft, body: e.target.value }),
-              }),
-              h('div', { className: 'bf-edit-actions' },
-                h(Btn, { small: true, disabled: !!busy, onClick: loreSave }, '保存'),
-                h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => setLoreDraft(null) }, '取消'),
-              ),
-            ) : curLore ? h('div', null,
-              h('div', { className: 'bf-note', style: { marginBottom: 6 } }, '键：' + (curLore.keys || []).join(' / ')),
-              h('div', { className: 'bf-pf-sub', style: { marginBottom: 8 } }, curLore.oneLine),
-              h('pre', { className: 'bf-doc', style: { maxHeight: 360 } }, curLore.body || '（正文文件缺失）'),
-            ) : h('div', { className: 'bf-note' }, '选一条见闻看正文。'),
-          ),
-        ),
-      )
-
-      const materialsTab = h('div', { className: 'bf-pagebody' }, bankCard, loreCard)
-
-      /* ── ③ 预览与质量 ── */
-      const debtKeys = st && st.recent && st.recent.debt
-        ? Object.keys(PF_DEBT_LABEL).filter((k) => st.recent.debt[k]) : []
-      const previewQualityTab = h('div', { className: 'bf-pagebody' },
-        h('div', { className: 'bf-grid-2' },
-          h(Card, { p0: true },
-            h('div', { className: 'bf-card-head' },
-              h('span', { className: 'bf-card-title' }, '编译产物'),
-              h('span', { className: 'bf-card-note' }, pvText ? pvText.length + ' 字符 · ' + (pv.tag || '') : '暂无'),
-            ),
-            pvText
-              ? h('div', null,
-                  h('div', { className: 'bf-note', style: { marginBottom: 8 } },
-                    '前段在章程之前、后段在整轮 prompt 末尾；这段文本就是本轮真正会注入的内容。'),
-                  h('pre', { className: 'bf-doc', style: { maxHeight: 360 } }, pvText),
-                  (pv.notes || []).map((n, i) => h('div', { className: 'bf-note', key: i, style: { marginTop: 4 } }, '· ' + n)),
-                )
-              : h('div', { className: 'bf-note' }, '暂无编译结果'),
-          ),
-          budgetCard,
-        ),
-        h(Card, null,
-          h('div', { className: 'bf-card-head' },
-            h('span', { className: 'bf-card-title' }, 'L0 六条'),
-            h('span', { className: 'bf-card-note' }, l0 ? (l0.ok ? '全部通过' : '有未通过项') : '暂无'),
-            h(Sp),
-            h(Tag, { kind: l0checks.length && l0pass === l0checks.length ? 'rep' : 'warn' },
-              'L0 ' + l0pass + '/' + (l0checks.length || 6)),
-          ),
-          l0checks.length
-            ? h('table', { className: 'bf-grid' },
-                h('thead', null, h('tr', null, ['判据', '结果', '明细'].map((t) => h('th', { key: t }, t)))),
-                h('tbody', null, l0checks.map((c) => h('tr', { key: c.id },
-                  h('td', null, c.name),
-                  h('td', null, h(Tag, { kind: c.level === 'pass' ? 'rep' : c.level === 'warn' ? 'warn' : 'err' },
-                    c.level === 'pass' ? '通过' : c.level === 'warn' ? '警示' : '未过')),
-                  h('td', null, c.detail || ''),
-                ))),
-              )
-            : h('div', { className: 'bf-note' }, '暂无 L0 结果'),
-        ),
-        h('div', { className: 'bf-grid-4' },
-          h(Metric, { label: '今日日期', value: (st && st.date) || '—', foot: 'mood seed 固定' }),
-          h(Metric, {
-            label: '心情', value: (st && st.mood && st.mood.label) || '—',
-            foot: '精力 ' + ((st && st.mood && st.mood.energy) ?? '—'),
-          }),
-          h(Metric, {
-            label: '时段', value: (st && st.timeOfDay && st.timeOfDay.label) || '—',
-            foot: '上限 ' + ((st && st.timeOfDay && st.timeOfDay.maxChars) ?? '—') + ' 字',
-          }),
-          h(Metric, { label: '沉默计数', value: String((st && st.skipStreak) ?? 0), foot: '连续没接上话' }),
-        ),
-        h('div', { className: 'bf-grid-2' },
-          h(Card, null,
-            h('div', { className: 'bf-card-head' }, h('span', { className: 'bf-card-title' }, '最近说过（注入 P3）')),
-            st && Array.isArray(st.recent && st.recent.comments) && st.recent.comments.length
-              ? st.recent.comments.map((c, i) => h('div', {
-                  key: i, style: { padding: '6px 0', borderTop: i ? '.5px solid var(--border-l2)' : 0 },
-                },
-                  h('span', { style: { fontSize: 13, lineHeight: '20px' } }, (i + 1) + '. ' + String(c.text || '')),
-                  h('span', { style: { marginLeft: 8 } }, h(Tag, null, c.form || ''))))
-              : h('div', { className: 'bf-note' }, '还没有已发评论。'),
-          ),
-          h(Card, null,
-            h('div', { className: 'bf-card-head' },
-              h('span', { className: 'bf-card-title' }, '欠账'),
-              h('span', { className: 'bf-card-note' }, '宿主算，模型不用数'),
-            ),
-            h('div', { className: 'bf-chips' },
-              debtKeys.map((k) => h(Tag, { kind: 'warn', key: k }, '欠 ' + PF_DEBT_LABEL[k])),
-              st && st.recent && st.recent.debt && st.recent.debt.judgeHeavy
-                ? h(Tag, { kind: 'warn' }, '判断收尾偏多') : null,
-              !debtKeys.length && !(st && st.recent && st.recent.debt && st.recent.debt.judgeHeavy)
-                ? h(Tag, { kind: 'rep' }, '无欠账') : null,
-            ),
-            h('div', { className: 'bf-pf-sub' },
-              '最近 5 条形态：' + ((st && st.recent && st.recent.forms5 && st.recent.forms5.join(' / ')) || '—')),
-          ),
-        ),
-        h(Card, null,
-          h('div', { className: 'bf-card-head' },
-            h('span', { className: 'bf-card-title' }, '版本快照'),
-            h('span', { className: 'bf-card-note' }, versions.length + ' 份 · 保留最近 20 份'),
-          ),
-          versions.length
-            ? h('div', { className: 'bf-tbl-wrap' }, h('table', { className: 'bf-grid' },
-                h('thead', null, h('tr', null, ['快照', '时间', ''].map((t, i) => h('th', { key: i }, t)))),
-                h('tbody', null, versions.map((v) => h('tr', { key: v.name },
-                  h('td', { className: 'mono' }, v.name),
-                  h('td', { className: 'mono' }, new Date(v.mtime).toLocaleString()),
-                  h('td', null,
-                    h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => restore(v.name) }, '回滚')),
-                ))),
-              ))
-            : h('div', { className: 'bf-note' }, '还没有版本快照；保存卡或回滚后会出现。'),
-        ),
-        h('details', { className: 'bf-group' },
-          h('summary', null, '试写沙盒（未接：需要 host 提供 LLM 调用与配额保护）'),
-          h('div', { className: 'bf-sandbox-note', style: { marginTop: 8 } },
-            '设计里沙盒给一个视频标题 + 简介，按当前人设生成 3 条候选评论，再过一遍 lint（不发布、不消耗账号行为配额）。',
-            h('br'), '落地需要：① host 提供 LLM 调用与配额保护；② POST /persona/sandbox 端点；③ 与质量门共用同一套 lint。',
-            h('br'), '当前版本先保留入口与说明，避免误以为已能生成。',
-          ),
-          h('div', { style: { marginTop: 12 } },
-            h(Btn, { variant: 'primary', disabled: true }, '按当前人设写 3 条（未接）')),
-        ),
-      )
-
-      const body = tab === 'card' ? cardTab : tab === 'materials' ? materialsTab : previewQualityTab
-
-      return h('div', null,
-        head,
-        h('div', { className: 'bf-pagemain' },
-          legacy ? h('div', { className: 'bf-banner warn' },
-            h('span', null, '配置里填了 personaPrompt：本轮走 legacy 直通，本页的卡与编译预览不生效；切预设只改 active.json，不会覆盖配置。'
-              + '要回到人设卡，去「人设卡 → 回滚出口」点「清空：回到人设卡」。')) : null,
-          mode === 'missing' ? h('div', { className: 'bf-banner error' },
-            h('span', null, '人设卡读不到：' + (health.detail || '未知原因') + '，可切一个内置预设恢复。')) : null,
-          err ? h('div', { className: 'bf-banner error' }, h('span', null, '读取失败：' + err)) : null,
-          whoLine,
-          h('div', { className: 'bf-grid-2' }, injectCard, checkupCard),
-          historyCard,
-          tabs,
-          h('section', { role: 'tabpanel', 'aria-label': (PERSONA_TABS.find(([k]) => k === tab) || [])[1] || '' }, body),
-        ),
-      )
+      return h('div', null, tools,
+        h('div', { className: 'bf-chips', role: 'group', 'aria-label': '按类型筛选' },
+          ACT_FILTERS.map(([k, label]) => h('button', {
+            key: k, className: 'bf-chipbtn', 'aria-pressed': String(st.filter === k), onClick: () => patch({ filter: k }),
+          }, label + ' ' + counts[k]))),
+        h('div', { className: 'bf-note', style: { marginTop: 8 } },
+          '视频 ' + all.length + ' 个' + (q || st.filter !== 'all' ? ' · 筛选后 ' + shown.length + ' 个' : '')),
+        body)
     }
 
-    /* ═══════════════════════ §7 设置（3 组 + 行式） ═══════════════════════ */
-
-    const SET_SUBTABS = [['rules', '节奏与配额'], ['content', '内容与禁令'], ['env', '运行环境']]
-
-    function SettingsPage({ ov, initial, initialSub }) {
-      const [sub, setSub] = React.useState(SET_SUBTABS.some(([k]) => k === initialSub) ? initialSub : 'rules')
-      return h('div', null,
-        h(PageHeader, { title: PAGE_TITLE.settings, intro: PAGE_INTRO.settings }),
-        h('div', { className: 'bf-pagemain' },
-          h('div', { className: 'bf-tabs', role: 'tablist', 'aria-label': '设置分组' },
-            SET_SUBTABS.map(([k, label]) => h('button', {
-              key: k, role: 'tab', 'aria-selected': String(sub === k), onClick: () => setSub(k),
-            }, label)),
-          ),
-          h('section', {
-            role: 'tabpanel', 'aria-label': (SET_SUBTABS.find(([k]) => k === sub) || [])[1] || '',
-          }, h(ConfigPane, { ov, initial, sub })),
-        ),
-      )
+    /** 「今天 / 昨天 / 10-30 周四」 */
+    const WEEKDAY_CN = '日一二三四五六'
+    const relDayLabel = (date) => {
+      const t = dayKeyOf(), y = dayKeyOf(Date.now() - 86400_000)
+      if (!date) return ''
+      if (date === t) return '今天'
+      if (date === y) return '昨天'
+      const d = new Date(date + 'T00:00:00')
+      if (Number.isNaN(d.getTime())) return String(date)
+      return String(date).slice(5) + ' 周' + WEEKDAY_CN[d.getDay()]
     }
+
+    /* ═══════════════════════ §5 配置（人设 + 设置，v5） ═══════════════════════
+     * v4 的「设置（3 子页签）」与独立「人设」页合并：左侧 5 组常驻，点哪组只看哪组；
+     * 人设组下再分 人设卡 / 素材库 / 质量，体检 / 注入 / 换卡对比 / 高级都收进「质量」。 */
 
     function ModelFields({ draft, onChange, models, onFollow }) {
       const md = models?.data || null
@@ -3015,14 +2392,16 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ConfigPane({ ov, initial, sub = 'rules' }) {
+
+
+    function ConfigPane({ ov, initial, section = 'rhythm', persona, initialPersonaTab, initialPersonaPage }) {
       const cfg = usePoll(React.useCallback(() => apiGet('/config'), []), 30000)
       const cfgData = cfg.data || initial || null
-      const models = useModels(sub === 'env')
+      const models = useModels(section === 'env')
       const diag = useDiagnose()
-      /* 人设内容不归设置页管（唯一入口在「人设 → 人设卡 → 回滚出口」）：
-       * personaPrompt **不进 draft**，所以设置页既不会显示它、也不会把它写回去
-       * ——否则在本页点一次「恢复默认」就会静默清掉人设页设的回滚开关，且用户看不见。 */
+      /* 人设内容不归配置的运行参数管（唯一编辑入口在左侧「人设」）：
+       * personaPrompt **不进 draft**，所以这里既不会显示它、也不会把它写回去
+       * ——否则在本页点一次「恢复默认」就会静默清掉人设里设的回滚开关，且用户看不见。 */
       function noPersona(o) {
         const x = { ...(o || {}) }
         delete x.personaPrompt
@@ -3031,25 +2410,47 @@ window.__ModuleLoader__.load({
       const [draft, setDraft] = React.useState(initial ? noPersona(initial.values) : null)
       React.useEffect(() => { if (cfgData && !draft) setDraft(noPersona(cfgData.values)) }, [cfgData, draft])
       const [msg, setMsg] = React.useState('')
+      const [flash, setFlash] = React.useState('')
+      const [saving, setSaving] = React.useState(false)
+      const [fold, setFold] = React.useState({})
+      const isFold = (id) => !!fold[id]
+      const setFoldOpen = (id, v) => setFold((p) => ({ ...(p || {}), [id]: v }))
+      React.useEffect(() => {
+        if (!flash) return undefined
+        const t = setTimeout(() => setFlash(''), 3000)
+        return () => clearTimeout(t)
+      }, [flash])
+      /* 人设分组不读 config：配置还没到也能看人设（下方全是配置派生量，必须提前返回）。
+       * 同理，其余四组在 draft 到达前也不许先渲染「空表单」——那会让用户以为配置是空的。 */
+      if (section === 'persona') {
+        return h(PersonaSection, { persona, initial: initialPersonaPage, initialTab: initialPersonaTab, ov })
+      }
       if (!draft) return h('div', { className: 'bf-note' }, '加载中…')
 
       const setPatch = (patch) => setDraft((prev) => ({ ...(prev || {}), ...patch }))
       const set = (k, v) => setPatch({ [k]: v })
       const save = async () => {
+        if (saving) return   // 防连点：本地接口快，但慢盘/杀软下重复提交会写两次覆盖层
         const patch = {}
         for (const k of Object.keys(draft)) {
           if (JSON.stringify(draft[k]) !== JSON.stringify(cfgData?.values?.[k])) patch[k] = draft[k]
         }
         if (!Object.keys(patch).length) { setMsg('没有改动'); return }
-        const r = await apiPost('/config', patch)
-        setMsg(r.ok ? '已保存并生效' : `保存失败：${r.error}`)
-        cfg.refresh()
-        models.refresh?.()
+        setSaving(true)
+        try {
+          const r = await apiPost('/config', patch)
+          setMsg(r.ok ? '已保存并生效' : `保存失败：${r.error || '未知错误'}`)
+          if (r.ok) { setFlash('已保存并生效'); cfg.refresh(); models.refresh?.() }
+        } catch (e) {
+          // 网络/超时也要有反馈：别把这个 rejection 漏到控制台，页面上什么都不动
+          setMsg('保存失败：' + String(e?.message ?? e))
+        } finally {
+          setSaving(false)
+        }
       }
       const dirtyKeys = Object.keys(draft).filter((k) => JSON.stringify(draft[k]) !== JSON.stringify(cfgData?.values?.[k]))
-      const resetDefault = () => {
-        if (typeof window !== 'undefined' && window.confirm
-          && !window.confirm('恢复默认会把 ' + dirtyKeys.length + ' 处字段改回默认值（还没保存）。继续？')) return
+      const resetDefault = async () => {
+        if (!await askConfirm({ title: '恢复默认？', text: '会把 ' + dirtyKeys.length + ' 处字段改回默认值（还没保存）。', confirmText: '恢复默认' })) return
         setDraft(noPersona(cfgData?.defaults))
       }
       const followDefault = async () => {
@@ -3058,6 +2459,7 @@ window.__ModuleLoader__.load({
         try {
           const r = await apiPost('/config', patch)
           setMsg(r?.ok ? '已跟随当前会话模型' : `保存失败：${r?.error || '未知错误'}`)
+          if (r?.ok) setFlash('已跟随当前会话模型')
         } catch (e) { setMsg('保存失败：' + String(e?.message ?? e)) }
         cfg.refresh()
         models.refresh?.()
@@ -3182,32 +2584,33 @@ window.__ModuleLoader__.load({
           h(ChipsInput, { values: draft.avoidList || [], onChange: (v) => set('avoidList', v), placeholder: '+ 加一条' })),
       )
 
-      const banGroup = h(Group, { title: '禁令', note: '提示注入防御与「先落报告/账本」等保底纪律始终生效，不在开关范围。' },
-        [['banPrivacy', '不透露隐私', '账号 / 路径 / 用户名 / 聊天内容不进评论与动态'],
-         ['banImpersonation', '不冒充真实的人', '不模仿任何具体用户'],
-         ['banControversy', '不碰争议话题', '立场 / 性别 / 地域 / 引战'],
-         ['banRepeat', '同视频只评一次 / 不刷屏', '含动态不连发'],
-         ['banReplyRefusal', '不接敏感请求', '写代码 / 做作品 / 承诺 / 贴隐私 / 无关请求']]
-          .map(([k, label, help]) => h(Row, { key: k, label, help },
-            h(Switch, { checked: draft[k] !== false, label, onChange: (v) => set(k, v) }))),
-        h(Row, { label: '纯文本感想动态', help: '关闭后动态只发「分享视频 + 短评」' },
-          h(Switch, { checked: draft.dynamicPureText !== false, label: '纯文本感想动态', onChange: (v) => set('dynamicPureText', v) })),
-      )
 
-      const growthGroup = h(Group, { title: '自生长' },
+      /* 禁令（v5 折叠成一行摘要）：默认全开且平时不需要动，摘要上直接写「几条、都开了没」 */
+      const BAN_ROWS = [
+        ['banPrivacy', '不透露隐私', '账号 / 路径 / 用户名 / 聊天内容不进评论与动态'],
+        ['banImpersonation', '不冒充真实的人', '不模仿任何具体用户'],
+        ['banControversy', '不碰争议话题', '立场 / 性别 / 地域 / 引战'],
+        ['banRepeat', '同视频只评一次 / 不刷屏', '含动态不连发'],
+        ['banReplyRefusal', '不接敏感请求', '写代码 / 做作品 / 承诺 / 贴隐私 / 无关请求'],
+      ]
+      const banBody = h(React.Fragment, null,
+        h('div', { className: 'bf-note', style: { marginBottom: 4 } },
+          '提示注入防御与「先落报告/账本」等保底纪律始终生效，不在开关范围。'),
+        BAN_ROWS.map(([k, label, help]) => h(Row, { key: k, label, help },
+          h(Switch, { checked: draft[k] !== false, label, onChange: (v) => set(k, v) }))),
+        h(Row, { label: '纯文本感想动态', help: '关闭后动态只发「分享视频 + 短评」' },
+          h(Switch, { checked: draft.dynamicPureText !== false, label: '纯文本感想动态', onChange: (v) => set('dynamicPureText', v) })))
+      const banKeys = [...BAN_ROWS.map((r) => r[0]), 'dynamicPureText']
+      const banOff = BAN_ROWS.filter(([k]) => draft[k] === false).length
+
+      /* 自生长 + 发言门控（低频项，折叠）。
+       * 纪律：观察中 ≠ 已经拦截 —— 文案必须和「今日」页右栏那一行保持一致，别让主人误以为开了就在拦。 */
+      const gateBody = h(React.Fragment, null,
         h(Row, { label: '候选管道', help: '值班轮可用 bili_persona_note 沉淀新梗/新见闻，宿主质检后进候选区' },
           h(Switch, { checked: draft.growthEnable !== false, label: '候选管道', onChange: (v) => set('growthEnable', v) })),
         h(Row, { label: '每日自动转正', help: '0 = 只收候选，全部人工启用；转正的是最老的满分候选' },
           h(Num, { value: Number(draft.growthAutoPromote ?? 3), label: '每日自动转正', onChange: (v) => set('growthAutoPromote', v) })),
-      )
-
-      /* W7-2 发言门控 + 质量门转正（本轮新加的配置项，以前只能改配置文件）。
-       * 纪律：观察中 ≠ 已经拦截 —— 文案必须和概览卡、人设页那一行保持一致，别让主人误以为开了就在拦。 */
-      const qualityGateGroup = h(Group, { title: '人设 / 质量门' },
-        h(Row, {
-          label: '发言门控',
-          help: '默认观察中：只记录、不拦（观察中 ≠ 已经拦截）；建议先跑三天看误杀率，再切强制',
-        },
+        h(Row, { key: 'gate', label: '发言门控', help: '默认观察中：只记录、不拦（观察中 ≠ 已经拦截）；建议先跑三天看误杀率，再切强制' },
           h(Select, {
             label: '发言门控',
             value: draft.speakGateMode || 'observe',
@@ -3218,16 +2621,11 @@ window.__ModuleLoader__.load({
             ],
             onChange: (v) => set('speakGateMode', v),
           })),
-        h(Row, {
-          label: '只转正已确认的候选',
-          help: '开启后只转正人工确认过（checked）的语料候选；关闭 = 按「每日自动转正」数自动推进',
-        },
-          h(Switch, {
-            checked: draft.growthCheckedOnly === true, label: '只转正已确认的候选',
-            onChange: (v) => set('growthCheckedOnly', v),
-          })),
-      )
+        h(Row, { label: '只转正已确认的候选', help: '开启后只转正人工确认过（checked）的语料候选；关闭 = 按「每日自动转正」数自动推进' },
+          h(Switch, { checked: draft.growthCheckedOnly === true, label: '只转正已确认的候选', onChange: (v) => set('growthCheckedOnly', v) })))
+      const gateKeys = ['growthEnable', 'growthAutoPromote', 'speakGateMode', 'growthCheckedOnly']
 
+      /* 运行环境：只留 CLI 与自检；路径、账号数字这类「要核对时才看」的收进折叠 */
       const cliPath = ov?.data?.health?.cli
       const envGroup = h(Group, { title: '运行环境' },
         h(Row, {
@@ -3246,46 +2644,62 @@ window.__ModuleLoader__.load({
             'aria-label': 'dshBin', placeholder: '留空自动探测',
             onChange: (e) => set('dshBin', e.target.value),
           })),
+        h(Row, { label: '安装自检', help: '检查 Python 依赖、MCP 连接、登录凭证与模型是否就绪', wide: true },
+          h(DiagnosePanel, { report: diag.report, loading: diag.loading, error: diag.error, onRun: diag.run })))
+      const account = ov?.data?.account || null
+      const pathsBody = h(React.Fragment, null,
         h(Row, { label: 'headless profile', help: '值班轮用独立 profile，避免与桌面版抢锁' },
           h(Tag, null, draft.headlessProfile || 'headless')),
-        h(Row, { label: '家目录', help: ov?.data?.home || '—' },
-          h('span', { className: 'bf-mono' }, ov?.data?.home || '—')),
-        h(Row, { label: '账本', help: ov?.data?.ledgerFile || '—' },
-          h('span', { className: 'bf-mono' }, ov?.data?.ledgerFile || '—')),
-        h(Row, { label: '安装自检', help: '检查 Python 依赖、MCP 连接、登录凭证与模型是否就绪', wide: true },
-          h(DiagnosePanel, { report: diag.report, loading: diag.loading, error: diag.error, onRun: diag.run })),
-      )
+        h(Row, { label: '家目录', help: ov?.data?.home || '—' }, h('span', { className: 'bf-mono' }, ov?.data?.home || '—')),
+        h(Row, { label: '账本', help: ov?.data?.ledgerFile || '—' }, h('span', { className: 'bf-mono' }, ov?.data?.ledgerFile || '—')),
+        account && account.uname
+          ? h(Row, { label: '账号', help: '粉丝 / 关注 / 硬币与值班无关，日常不占首屏' },
+              h('span', { className: 'bf-scs' },
+                account.uname + (account.mid ? ' · UID ' + account.mid : '') + ' · LV' + (account.level ?? '—')
+                + ' · 粉丝 ' + (account.fans ?? '—') + ' · 关注 ' + (account.following ?? '—') + ' · 硬币 ' + (account.coins ?? '—')))
+          : null)
 
-      const body = sub === 'rules'
-        ? h('div', { className: 'bf-config' }, rulesGroup, quotaGroup)
-        : sub === 'content'
-          ? h('div', { className: 'bf-config' }, contentGroup, banGroup, growthGroup, qualityGateGroup,
-              h('div', { className: 'bf-note', style: { marginTop: 12 } },
-                '人设内容（身份 / 口吻 / 素材 / 回滚）统一在「人设」页维护；设置页只放运行参数与默认禁令。'))
-          : h('div', { className: 'bf-config' },
-              h(ModelFields, { draft, onChange: setPatch, models, onFollow: followDefault }),
-              envGroup,
-              h(Card, null,
-                h('div', { className: 'bf-card-head' },
-                  h('span', { className: 'bf-card-title' }, '宿主日志'),
-                  h('span', { className: 'bf-card-note' }, '结构化，异常标红'),
-                ),
-                h(LogPane, { embedded: true }),
-              ),
-            )
+      const dirtyN = (keys) => keys.filter((k) => dirtyKeys.includes(k)).length
+      const foldSub = (keys, normal) => (dirtyN(keys) ? dirtyN(keys) + ' 处未保存' : normal)
 
-      return h('div', { className: 'bf-config' },
-        body,
-        h('div', { className: 'bf-savebar' },
-          dirtyKeys.length
-            ? h(React.Fragment, null,
-                h('span', { className: 'bf-savebar-dot' }),
-                h('span', { className: 'bf-note' }, dirtyKeys.length + ' 处修改未保存'))
-            : h('span', { className: 'bf-note' }, msg || '与持久化配置一致'),
-          h(Btn, { variant: 'ghost', onClick: resetDefault }, '恢复默认'),
-          h(Btn, { variant: 'primary', onClick: save }, '保存并生效'),
-        ),
-      )
+      const body = section === 'rhythm'
+        ? h('div', { className: 'bf-config' }, rulesGroup)
+        : section === 'quota'
+          ? h('div', { className: 'bf-config' }, quotaGroup)
+          : section === 'content'
+            ? h('div', { className: 'bf-config' }, contentGroup,
+                h(Fold, {
+                  id: 'ban', label: '禁令', open: isFold('ban'), onToggle: setFoldOpen,
+                  sub: foldSub(banKeys, banOff ? banOff + ' 条已关' : '5 条默认禁令 · 全部启用'),
+                }, banBody),
+                h(Fold, {
+                  id: 'gate', label: '自生长与发言门控', open: isFold('gate'), onToggle: setFoldOpen,
+                  sub: foldSub(gateKeys, '候选管道 / 每日转正 / 发言门控'),
+                }, gateBody),
+                h('div', { className: 'bf-note' }, '人设内容（身份 / 口吻 / 素材 / 回滚）统一在左侧「人设」里维护；这里只放运行参数与默认禁令。'))
+            : h('div', { className: 'bf-config' },
+                  h(ModelFields, { draft, onChange: setPatch, models, onFollow: followDefault }),
+                  envGroup,
+                  h(Fold, { id: 'paths', label: '数据位置', open: isFold('paths'), onToggle: setFoldOpen, sub: '家目录 · 账本 · 账号' }, pathsBody),
+                  h(Fold, { id: 'log', label: '宿主日志', open: isFold('log'), onToggle: setFoldOpen, sub: '结构化，异常标红' },
+                    h('div', { style: { paddingTop: 8 } }, h(LogPane, { embedded: true }))))
+
+      /* 保存条：有未保存改动 / 刚保存失败 / 刚保存成功（回执）才出现，平时页面底部是空的 */
+      const failed = /失败/.test(msg)
+      const savebar = (dirtyKeys.length || failed || flash)
+        ? h('div', { className: 'bf-savebar bf-savebar-sticky', role: 'status', 'aria-live': 'polite' },
+            dirtyKeys.length
+              ? [h('span', { className: 'bf-savebar-dot', key: 'd' }), h('span', { className: 'bf-note', key: 'n' }, dirtyKeys.length + ' 处修改未保存')]
+              : h('span', { className: 'bf-note', key: 'm', style: failed ? { color: 'var(--error)' } : null },
+                  flash && !failed ? h('span', { className: 'bf-dot ok', 'aria-hidden': 'true', style: { marginRight: 6 } }) : null,
+                  flash && !failed ? flash : msg),
+            dirtyKeys.length
+              ? [h(Btn, { key: 'reset', variant: 'ghost', onClick: resetDefault, disabled: saving }, '恢复默认'),
+                 h(Btn, { key: 'save', variant: 'primary', onClick: save, disabled: saving }, saving ? '保存中…' : '保存并生效')]
+              : null)
+        : null
+
+      return h('div', null, body, savebar)
     }
 
     function LogPane({ embedded }) {
@@ -3337,7 +2751,924 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /* ═══════════════════════ §8 概览 ═══════════════════════ */
+
+
+    const PF_BLOCK_LABEL = { core: 'P1 常驻核心', lore: 'P2 见闻索引', state: 'P3 今日状态', samples: 'P4 语料样本', tail: 'P5 最后一公里' }
+    const PF_DEBT_LABEL = { question: '疑问', reaction: '纯反应', emoji: '带表情', experience: '个人经历' }
+    const PERSONA_TABS = [['card', '人设卡'], ['materials', '素材库'], ['quality', '质量']]
+    const PF_TAB_ALIAS = {
+      'preview-quality': 'quality', quality: 'quality', preview: 'quality', version: 'quality', state: 'quality',
+      bank: 'materials', lore: 'materials',
+    }
+    /** W5 体检口径的中文展示（52,464 条实测基线：19 字 / 0.170 / 31.4% / 7.4%）。 */
+    const PF_CHECKUP_VERDICT = {
+      ok: { kind: 'rep', text: '像它' },
+      warn: { kind: 'warn', text: '有偏离' },
+      bad: { kind: 'err', text: '不像它了' },
+    }
+    const PF_HIT_LABEL = { lore: '见闻', canon: '被问到', expression: '语料' }
+    const pctText = (x) => Math.round((Number(x) || 0) * 100) + '%'
+
+
+    /**
+     * 回滚出口：legacy 直通（旧 `personaPrompt`）。
+     *
+     * 这个字段原先在「设置 → 内容与禁令」里有一个编辑框 —— 但人设内容已经在本页有完整的
+     * 卡 / 素材 / 版本编辑入口，同一个字段两处能改只会让人分不清哪边生效（2026-10-28 主人指正：
+     * 「设置里那个没什么意义」）。所以设置页只管运行参数，这里只留**应急回滚**：
+     *   - 填回一段正文 / 一个文件路径 ⇒ 本轮注入回到 v1（legacy 直通，行为一字不差）；
+     *   - 清空 ⇒ 立刻回到人设卡链路。
+     * 收起时不发请求（enabled=open），展开才读 /config；写完刷新人设页的取数。
+     */
+    function LegacyFallback({ legacy, onChanged }) {
+      const [open, setOpen] = React.useState(!!legacy)   // legacy 生效时默认展开：这时它是本页唯一有用的东西
+      const [text, setText] = React.useState(null)
+      const [busy, setBusy] = React.useState(false)
+      const [msg, setMsg] = React.useState('')
+      const cfg = usePoll(React.useCallback(() => cachedGet('/config'), []), 30000, open)
+      const cfgVals = (cfg.data && cfg.data.values) || null
+      const cur = cfgVals && typeof cfgVals.personaPrompt === 'string' ? cfgVals.personaPrompt : ''
+      const val = text == null ? cur : text
+      const save = async (next) => {
+        setBusy(true); setMsg('')
+        try {
+          const r = await apiPost('/config', { personaPrompt: next })
+          if (r && r.ok) {
+            setText(null)
+            setMsg(next ? '已切到 legacy 直通（下一轮生效）' : '已清空：下一轮回人设卡')
+            cfg.refresh()
+            if (onChanged) onChanged()
+          } else {
+            const first = r && Array.isArray(r.errors) && r.errors[0]
+            setMsg('保存失败：' + ((r && (r.error || (first && (first.msg || first.path)))) || '未知错误'))
+          }
+        } catch (e) { setMsg('保存失败：' + String(e && e.message != null ? e.message : e)) } finally { setBusy(false) }
+      }
+      return h('details', {
+        className: 'bf-group', open,
+        onToggle: (e) => {
+          const o = !!(e && e.currentTarget && e.currentTarget.open)
+          if (o !== open) setOpen(o)
+        },
+      },
+        h('summary', null, '回滚出口：legacy 直通（旧 personaPrompt）'),
+        h('div', { style: { marginTop: 8 } },
+          h('div', { className: 'bf-note', style: { marginBottom: 8 } },
+            '人设内容只在本页维护。这里留一个应急出口：卡链路整体不对劲时，把旧提示词填回来，'
+            + '本轮注入就回到 v1 的做法（一字不差）；清空即回到人设卡。'),
+          legacy ? h('div', { className: 'bf-banner warn', style: { marginBottom: 8 } },
+            h('span', null, '当前生效中：legacy 直通。本页的人设卡与编译预览不生效。')) : null,
+          h('textarea', {
+            value: val, 'aria-label': '旧人设提示词（legacy）',
+            placeholder: '一段正文，或一个文件路径（/绝对路径、~/…、Windows 盘符、preset:whale；填目录则读其中的 AGENTS.md）',
+            onChange: (e) => setText(e.target.value),
+          }),
+          h('div', { className: 'bf-edit-actions' },
+            h(Btn, { variant: 'primary', disabled: busy || val === cur, onClick: () => save(val) }, '保存并生效'),
+            h(Btn, { variant: 'ghost', disabled: busy || !cur, onClick: () => save('') }, '清空：回到人设卡'),
+            msg ? h('span', { className: 'bf-note' }, msg) : null,
+          ),
+        ),
+      )
+    }
+
+
+
+    /** 配置 · 人设：先看「现在是谁」，细节在 人设卡 / 素材库 / 质量 三个子页里。 */
+    function PersonaSection({ persona, initial, initialTab, ov }) {
+      const [tab, setTab] = React.useState(PF_TAB_ALIAS[initialTab] || initialTab || 'card')
+      const [bucket, setBucket] = React.useState('')
+      const [loreId, setLoreId] = React.useState('')
+      const [busy, setBusy] = React.useState('')
+      const [msg, setMsg] = React.useState('')
+      const [jsonDraft, setJsonDraft] = React.useState(null)
+      const [jsonErr, setJsonErr] = React.useState('')
+      const [bankEditId, setBankEditId] = React.useState('')
+      const [bankDraft, setBankDraft] = React.useState(null)
+      const [loreDraft, setLoreDraft] = React.useState(null)
+      const [loreNew, setLoreNew] = React.useState(null)
+      const [fold, setFold] = React.useState({})
+      const [, bump] = React.useState(0)
+      const isFold = (id) => !!fold[id]
+      const setFoldOpen = (id, v) => setFold((p) => ({ ...(p || {}), [id]: v }))
+      /* v5：按子页门控轮询。v4 是挂载即启 6 个轮询（不看子页也跑）；
+       * 现在预览只在「人设卡 / 质量」需要，语料 / 见闻只在「素材库」，换卡对比 / 版本只在「质量」。 */
+      const prevHook = usePoll(React.useCallback(() => cachedGet('/persona/preview'), []), 60000, tab !== 'materials')
+      const exprHook = usePoll(React.useCallback(() => cachedGet('/persona/expression'), []), 60000, tab === 'materials')
+      const loreHook = usePoll(React.useCallback(() => cachedGet('/persona/lore'), []), 60000, tab === 'materials')
+      const checkupHook = usePoll(React.useCallback(() => cachedGet('/persona/checkup'), []), 60000)
+      const historyHook = usePoll(React.useCallback(() => cachedGet('/persona/history'), []), 60000, tab === 'quality')
+      const versHook = usePoll(React.useCallback(() => apiGet('/persona/versions'), []), 30000, tab === 'quality')
+
+      const d = (persona && persona.data) || (initial && initial.persona) || {}
+      const health = d.health || {}
+      const act = d.active || {}
+      const presets = d.presets || []
+      const card = d.card || (initial && initial.card) || null
+      const pvRaw = prevHook.data || (initial && initial.preview) || null
+      const pv = pvRaw && pvRaw.ok === true ? pvRaw : null
+      const pvText = pv && typeof pv.text === 'string' ? pv.text : ''
+      const stats = pv?.stats || null
+      const per = Array.isArray(stats?.per) ? stats.per : []
+      const l0 = pv?.l0 || health.l0 || null
+      const st = pv?.state || null
+      const exprData = exprHook.data || (initial && initial.expression) || null
+      const loreData = loreHook.data || (initial && initial.lore) || null
+      const versData = versHook.data || (initial && initial.versions) || null
+      const mode = health.mode || 'missing'
+      const modeInfo = mode === 'card' ? { tone: 'ok', text: '卡（生效）' }
+        : mode === 'legacy' ? { tone: 'warn', text: 'legacy 直通' } : { tone: 'err', text: '人设缺失' }
+      const activeId = act.presetId || (health.detail || '').split('@')[0] || ''
+      const cur = presets.find((p) => p.id === activeId) || null
+      const legacy = mode === 'legacy'
+      const err = (persona && persona.error) || prevHook.error || ''
+      const l0checks = Array.isArray(l0?.checks) ? l0.checks : []
+      const l0pass = l0checks.filter((c) => c.level === 'pass').length
+      const buckets = (exprData && exprData.buckets) || {}
+      const bucketKeys = Object.keys(buckets)
+      const curBucket = bucketKeys.includes(bucket) ? bucket
+        : (bucketKeys.includes('question') ? 'question' : (bucketKeys[0] || ''))
+      const loreEntries = (loreData && loreData.entries) || []
+      const curLore = loreEntries.find((x) => x.id === loreId && !x.disabled)
+        || loreEntries.find((x) => !x.disabled) || loreEntries[0] || null
+      const versions = (versData && versData.versions) || []
+      /* 今日状态里的「欠账」：四种形态各自是否最近 5 条里缺了（judgeHeavy 单独一行展示） */
+      const debtKeys = st && st.recent && st.recent.debt
+        ? Object.keys(st.recent.debt).filter((k) => k !== 'judgeHeavy' && st.recent.debt[k])
+        : []
+      // W5：页头一行 / 本轮注入读概览信封（由 ConsolePage 把 rt.data 传进来）；
+      // 体检 / 换卡对比读两个新端点（未就绪时 initial 里没有，页面走「正在连接…」空态）。
+      const ovd = ov || (initial && initial.ov) || null
+      const ckRaw = checkupHook.data || (initial && initial.checkup) || null
+      const ck = ckRaw && ckRaw.ok !== false ? ckRaw : null
+      const histRaw = historyHook.data || (initial && initial.history) || null
+      const hist = histRaw && histRaw.ok !== false ? histRaw : null
+      const inject = (ovd && ovd.round && ovd.round.personaInject) || null
+      const injectTag = (ovd && ovd.round && ovd.round.personaTag) || (inject && inject.personaTag) || ''
+      // W7-2：同一个概览信封里的 round.speakGate，不新增请求（缺失时 injectGate = null ⇒ 渲染「暂无数据」）
+      const injectGate = speakGateOf(ovd && ovd.round && ovd.round.speakGate)
+
+
+      const refreshAll = () => {
+        resetGetCache()   // 手动刷新要绕过 W4-4 的 30s 复用
+        if (persona && persona.refresh) persona.refresh()
+        prevHook.refresh(); exprHook.refresh(); loreHook.refresh(); versHook.refresh()
+        checkupHook.refresh(); historyHook.refresh()
+      }
+      const switchPreset = async (id) => {
+        setBusy(id); setMsg('')
+        try {
+          const r = await apiPost('/persona/preset?id=' + encodeURIComponent(id))
+          setMsg(r.ok ? '已切换到预设 ' + id : '切换失败：' + (r.error || '未知'))
+          if (r.ok) refreshAll()
+        } catch (e) { setMsg('切换失败：' + String(e?.message ?? e)) } finally { setBusy('') }
+      }
+      const saveCard = async () => {
+        setJsonErr(''); setMsg('')
+        let parsed = null
+        try { parsed = JSON.parse(jsonDraft == null ? JSON.stringify(card) : jsonDraft) } catch (e) {
+          setJsonErr('JSON 解析失败：' + String(e?.message ?? e)); return
+        }
+        setBusy('save')
+        try {
+          const r = await apiPut('/persona', { card: parsed })
+          if (!r.ok) {
+            setJsonErr((r.errors || []).map((x) => (x.path ? x.path + '：' : '') + x.msg).join('；') || r.error || '保存失败')
+          } else {
+            setMsg('已保存并生效' + (r.warnings && r.warnings.length ? '（' + r.warnings.length + ' 条提醒）' : ''))
+            refreshAll()
+          }
+        } catch (e) { setJsonErr('保存失败：' + String(e?.message ?? e)) } finally { setBusy('') }
+      }
+      const restore = async (name) => {
+        if (!await askConfirm({ title: '回滚到 ' + name + '？', text: '当前卡会先存一份新快照。', confirmText: '回滚' })) return
+        setBusy(name); setMsg('')
+        try {
+          const r = await apiPost('/persona/versions/restore', { name })
+          setMsg(r.ok ? '已回滚到 ' + name : '回滚失败：' + (r.error || '未知'))
+          if (r.ok) refreshAll()
+        } catch (e) { setMsg('回滚失败：' + String(e?.message ?? e)) } finally { setBusy('') }
+      }
+
+      const bankStartAdd = () => { setBankEditId('new'); setBankDraft({ text: '', source: '', heat: 0, status: 'active' }) }
+      const bankStartEdit = (e0) => { setBankEditId(e0.id); setBankDraft({ text: e0.text, source: e0.source || '', heat: e0.heat || 0 }) }
+      const bankSave = async () => {
+        setBusy('bankSave'); setMsg('')
+        try {
+          const p = bankEditId === 'new'
+            ? { action: 'add', form: curBucket, text: bankDraft.text, source: bankDraft.source, heat: Number(bankDraft.heat) || 0, status: bankDraft.status || 'active' }
+            : { action: 'edit', form: curBucket, id: bankEditId, text: bankDraft.text, source: bankDraft.source, heat: Number(bankDraft.heat) || 0 }
+          const r = await apiPost('/persona/expression', p)
+          if (!r.ok) setMsg('语料保存失败：' + (r.error || '未知'))
+          else { setMsg('语料库已更新'); setBankEditId(''); setBankDraft(null); refreshAll() }
+        } catch (e) { setMsg('语料保存失败：' + String(e?.message ?? e)) } finally { setBusy('') }
+      }
+      const bankToggle = async (e0) => {
+        setBusy('bt-' + e0.id); setMsg('')
+        try {
+          const r = await apiPost('/persona/expression', {
+            action: 'status', form: curBucket, id: e0.id, status: e0.status === 'active' ? 'candidate' : 'active',
+          })
+          if (!r.ok) setMsg('切换失败：' + (r.error || '未知'))
+          else refreshAll()
+        } catch (e) { setMsg('切换失败：' + String(e?.message ?? e)) } finally { setBusy('') }
+      }
+      const bankRemove = async (e0) => {
+        if (!await askConfirm({ title: '删除这条语料？', text: '软删除，可在回收站恢复。', confirmText: '删除' })) return
+        setBusy('br-' + e0.id); setMsg('')
+        try {
+          const r = await apiPost('/persona/expression', { action: 'remove', form: curBucket, id: e0.id })
+          if (!r.ok) setMsg('删除失败：' + (r.error || '未知'))
+          else { setMsg(r.soft === true ? '已移入回收站（可恢复）' : '已删除'); refreshAll() }
+        } catch (e) { setMsg('删除失败：' + String(e?.message ?? e)) } finally { setBusy('') }
+      }
+      /* W3-3：软删除留痕 —— 回收站里的条目可以恢复；「彻底删除」单独二次确认。 */
+      const bankRestore = async (e0) => {
+        setBusy('brr-' + e0.id); setMsg('')
+        try {
+          const r = await apiPost('/persona/expression', { action: 'restore', form: curBucket, id: e0.id })
+          setMsg(r.ok ? '已恢复' : '恢复失败：' + (r.error || '未知'))
+          if (r.ok) refreshAll()
+        } catch (e) { setMsg('恢复失败：' + String(e?.message ?? e)) } finally { setBusy('') }
+      }
+      const bankPurge = async (e0) => {
+        if (!await askConfirm({ title: '彻底删除这条语料？', text: '删除后不可恢复。', confirmText: '彻底删除', danger: true })) return
+        setBusy('brp-' + e0.id); setMsg('')
+        try {
+          const r = await apiPost('/persona/expression', { action: 'purge', form: curBucket, id: e0.id })
+          setMsg(r.ok ? '已彻底删除' : '彻底删除失败：' + (r.error || '未知'))
+          if (r.ok) refreshAll()
+        } catch (e) { setMsg('彻底删除失败：' + String(e?.message ?? e)) } finally { setBusy('') }
+      }
+
+      const loreStartEdit = () => {
+        if (!curLore) return
+        setLoreNew(null)
+        setLoreDraft({ keys: (curLore.keys || []).join(', '), oneLine: curLore.oneLine || '', body: curLore.body || '' })
+      }
+      const loreStartAdd = () => { setLoreDraft(null); setLoreNew({ id: '', keys: '', oneLine: '', body: '' }) }
+      const loreSave = async () => {
+        setBusy('loreSave'); setMsg('')
+        try {
+          if (loreNew) {
+            const r = await apiPost('/persona/lore', { action: 'add', id: loreNew.id, keys: loreNew.keys, oneLine: loreNew.oneLine })
+            if (!r.ok) { setMsg('新增失败：' + (r.error || '未知')); return }
+            if (String(loreNew.body || '').trim()) {
+              const r2 = await apiPut('/persona/lore', { id: String(loreNew.id).trim(), body: loreNew.body })
+              if (!r2.ok) { setMsg('索引已建，但正文保存失败：' + (r2.error || '未知')); refreshAll(); return }
+            }
+            setMsg('见闻已新增'); setLoreNew(null); refreshAll(); return
+          }
+          if (!curLore || !loreDraft) return
+          const r = await apiPost('/persona/lore', { action: 'edit', id: curLore.id, keys: loreDraft.keys, oneLine: loreDraft.oneLine })
+          if (!r.ok) { setMsg('索引保存失败：' + (r.error || '未知')); return }
+          const r2 = await apiPut('/persona/lore', { id: curLore.id, body: loreDraft.body })
+          if (!r2.ok) { setMsg('索引已存，但正文保存失败：' + (r2.error || '未知')); refreshAll(); return }
+          setMsg('见闻已保存'); setLoreDraft(null); refreshAll()
+        } catch (e) { setMsg('保存失败：' + String(e?.message ?? e)) } finally { setBusy('') }
+      }
+      const loreRemove = async (id) => {
+        if (!await askConfirm({ title: '删除见闻「' + id + '」？', text: '软删除，可在回收站恢复；已落盘的正文文件保留。', confirmText: '删除' })) return
+        setBusy('lr-' + id); setMsg('')
+        try {
+          const r = await apiPost('/persona/lore', { action: 'remove', id })
+          if (!r.ok) setMsg('删除失败：' + (r.error || '未知'))
+          else { setMsg(r.soft === true ? '已移入回收站（可恢复）' : '已删除'); setLoreId(''); setLoreDraft(null); refreshAll() }
+        } catch (e) { setMsg('删除失败：' + String(e?.message ?? e)) } finally { setBusy('') }
+      }
+      const loreRestore = async (id) => {
+        setBusy('lrr-' + id); setMsg('')
+        try {
+          const r = await apiPost('/persona/lore', { action: 'restore', id })
+          setMsg(r.ok ? '已恢复' : '恢复失败：' + (r.error || '未知'))
+          if (r.ok) refreshAll()
+        } catch (e) { setMsg('恢复失败：' + String(e?.message ?? e)) } finally { setBusy('') }
+      }
+      const lorePurge = async (id) => {
+        if (!await askConfirm({ title: '彻底删除见闻「' + id + '」？', text: '删除后不可恢复。', confirmText: '彻底删除', danger: true })) return
+        setBusy('lrp-' + id); setMsg('')
+        try {
+          const r = await apiPost('/persona/lore', { action: 'purge', id })
+          setMsg(r.ok ? '已彻底删除' : '彻底删除失败：' + (r.error || '未知'))
+          if (r.ok) { setLoreId(''); setLoreDraft(null); refreshAll() }
+        } catch (e) { setMsg('彻底删除失败：' + String(e?.message ?? e)) } finally { setBusy('') }
+      }
+
+
+
+      /* ── ① 人设卡：预设用下拉（切换前确认），九段卡内容折叠成只读小节 ── */
+      const presetName = (id) => { const p0 = presets.find((x) => x.id === id); return p0 ? (p0.name || p0.id) : id }
+      const applyPreset = async (id) => {
+        if (!id || id === activeId) return
+        const ok = await askConfirm({
+          title: '切换到预设「' + presetName(id) + '」？',
+          text: '当前生效的卡会被换下（自己编辑过的卡文件不会丢）。切换后下一轮起按新预设说话。',
+          confirmText: '切换',
+        })
+        if (!ok) { bump(); return }   // 受控下拉要重绘，才能弹回当前生效项
+        await switchPreset(id)
+      }
+      const presetOptions = presets.map((p) => [p.id, (p.name || p.id) + (p.version ? ' @' + p.version : '') + (p.oneLiner ? ' · ' + p.oneLiner : '')])
+      if (act.mode !== 'preset' && card && !presets.some((p) => p.id === activeId)) presetOptions.unshift(['', '自己编辑的卡（生效中）'])
+      const cardTab = h('div', { className: 'bf-pagebody' },
+        h(Card, null,
+          h('div', { className: 'bf-card-head' },
+            h('span', { className: 'bf-card-title' }, '预设'),
+            h('span', { className: 'bf-card-note' }, presets.length + ' 个内置 · 当前 ' + (activeId ? presetName(activeId) : '自己编辑的卡')),
+          ),
+          h(Row, { label: '用哪张卡', help: legacy ? 'legacy 直通生效中：切预设只改 active.json，不影响本轮注入' : '切换后下一轮生效；保存会先确认' },
+            h(Select, { label: '预设', value: activeId, disabled: !!busy || !presets.length, onChange: applyPreset, options: presetOptions }))),
+        h(Card, null,
+          h('div', { className: 'bf-card-head' },
+            h('span', { className: 'bf-card-title' }, legacy ? '人设卡（当前未生效）' : '人设卡'),
+            h('span', { className: 'bf-card-note' },
+              card ? (card.id + '@' + card.version + ' · ' + (card.license || '')) : '未加载'),
+          ),
+          card
+            ? h('div', null,
+                h('div', { style: { fontSize: 13, lineHeight: '20px' } }, card.identity && card.identity.oneLiner || ''),
+                h('div', { className: 'bf-pf-sub' }, (card.identity && card.identity.background) || ''),
+                [['identity', '身份'], ['voice', '口吻'], ['mindset', '心态'], ['taste', '品味'], ['stance', '立场'],
+                 ['redlines', '红线'], ['canon', '被问到'], ['loreIndex', '见闻索引'], ['samples', '示例']]
+                  .map(([k, label]) => {
+                    const val = card[k]
+                    const txt = JSON.stringify(val, null, 2) || ''
+                    return h('details', { className: 'bf-group', key: k },
+                      /* 字符数按正文文本算（不含 JSON 标点/键名）；对象按 fields 键值拼，数组按元素拼 */
+                      h('summary', null, label + ' · ' + (plainTextOf(val).length ? plainTextOf(val).length + ' 字符' : '无内容')),
+                      h('pre', { className: 'bf-doc', style: { marginTop: 8, maxHeight: 240 } }, txt),
+                    )
+                  }),
+              )
+            : h('div', { className: 'bf-note' }, '人设卡未加载；检查 active.json / preset。'),
+        ),
+
+      )
+
+      /* ── ② 素材库（语料 + 见闻）：桶名用中文标签，len / heat 这类内部字段不再常驻 ── */
+      const bankEntries = (buckets[curBucket] || [])
+      const bankDisabled = bankEntries.filter((e) => e.disabled === true)
+      const bankCard = h(Card, null,
+        h('div', { className: 'bf-card-head' },
+          h('span', { className: 'bf-card-title' }, '语料库'),
+          h('span', { className: 'bf-card-note' },
+            '逐字真实素材 · 注入时只学手感' + (bankDisabled.length ? ' · 回收站 ' + bankDisabled.length : '')),
+          h(Sp),
+          h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: bankStartAdd }, '＋ 新增'),
+        ),
+
+        h('div', { className: 'bf-chips', style: { marginTop: 10 }, role: 'group', 'aria-label': '语料分类' },
+          bucketKeys.map((k) => {
+            const list0 = buckets[k] || []
+            const activeN = list0.filter((e) => e.status === 'active').length
+            return h('button', { key: k, className: 'bf-chipbtn', 'aria-pressed': String(k === curBucket), onClick: () => setBucket(k) },
+              (PF_DEBT_LABEL[k] || k) + ' ' + activeN + '/' + list0.length)
+          })),
+        h('div', { style: { marginTop: 10 } },
+          bankEditId === 'new' && bankDraft ? h('div', { className: 'bf-edit-box' },
+            h('textarea', {
+              value: bankDraft.text, placeholder: '逐字语料（录入真人说的话）',
+              'aria-label': '语料正文',
+              onChange: (e) => setBankDraft({ ...bankDraft, text: e.target.value }),
+            }),
+            h('div', { className: 'bf-edit-actions' },
+              h('input', {
+                className: 'bf-input', style: { flex: 1, minWidth: 160 }, value: bankDraft.source,
+                placeholder: '来源（可选）', 'aria-label': '来源',
+                onChange: (e) => setBankDraft({ ...bankDraft, source: e.target.value }),
+              }),
+              h(Num, { value: Number(bankDraft.heat ?? 0), label: 'heat', onChange: (v) => setBankDraft({ ...bankDraft, heat: v }) }),
+              h(Btn, { small: true, disabled: !!busy || !String(bankDraft.text || '').trim(), onClick: bankSave }, '保存'),
+              h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => { setBankEditId(''); setBankDraft(null) } }, '取消'),
+            ),
+          ) : null,
+          bankEntries.length
+            ? bankEntries.map((e, i) => h('div', {
+                key: e.id || i, style: { padding: '9px 0', borderTop: '.5px solid var(--border-l2)' },
+              },
+                e.disabled === true ? h('div', { style: { opacity: .55 } },
+                  h('div', { style: { fontSize: 13, lineHeight: '20px', textDecoration: 'line-through' } }, e.text),
+                  h('div', { className: 'bf-tools', style: { marginTop: 2 } },
+                    h('span', { className: 'bf-note' }, (e.source || '') + ' · 已删除（回收站）'),
+                    h(Sp),
+                    h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => bankRestore(e) }, '恢复'),
+                    h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => bankPurge(e) }, '彻底删除'),
+                  ),
+                ) : bankEditId === e.id && bankDraft ? h('div', null,
+                  h('textarea', {
+                    value: bankDraft.text, 'aria-label': '语料正文',
+                    onChange: (ev) => setBankDraft({ ...bankDraft, text: ev.target.value }),
+                  }),
+                  h('div', { className: 'bf-edit-actions' },
+                    h('input', {
+                      className: 'bf-input', style: { flex: 1, minWidth: 160 }, value: bankDraft.source,
+                      placeholder: '来源', 'aria-label': '来源',
+                      onChange: (ev) => setBankDraft({ ...bankDraft, source: ev.target.value }),
+                    }),
+                    h(Num, { value: Number(bankDraft.heat ?? 0), label: 'heat', onChange: (v) => setBankDraft({ ...bankDraft, heat: v }) }),
+                    h(Btn, { small: true, disabled: !!busy, onClick: bankSave }, '保存'),
+                    h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => { setBankEditId(''); setBankDraft(null) } }, '取消'),
+                  ),
+                ) : h('div', null,
+                  h('div', { style: { fontSize: 13, lineHeight: '20px' } }, e.text),
+                  h('div', { className: 'bf-tools', style: { marginTop: 2 } },
+                    h('span', { className: 'bf-note' },
+                      (e.source || '来源未标注') + (e.status && e.status !== 'active' ? ' · 候选（' + e.status + '）' : '')
+                      + (Number(e.heat) ? ' · 热度 ' + (e.heat || 0) : '')),
+                    h(Sp),
+                    h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => bankToggle(e) },
+                      e.status === 'active' ? '停用' : '启用'),
+                    h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => bankStartEdit(e) }, '改'),
+                    h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => bankRemove(e) }, '删'),
+                  ),
+                ),
+              ))
+            : h('div', { className: 'bf-note' }, '这个桶还是空的。'),
+        ),
+      )
+
+      const loreDisabled = loreEntries.filter((e) => e.disabled === true)
+      const loreCard = h(Card, null,
+        h('div', { className: 'bf-card-head' },
+          h('span', { className: 'bf-card-title' }, '见闻库'),
+          h('span', { className: 'bf-card-note' },
+            loreEntries.length + ' 条 · 索引常驻，正文命中才读'
+            + (loreDisabled.length ? ' · 回收站 ' + loreDisabled.length : '')),
+          h(Sp),
+          h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: loreStartAdd }, '＋ 新增'),
+        ),
+        h('div', { className: 'bf-split' },
+          h('div', null,
+            loreNew ? h('div', { className: 'bf-edit-box' },
+              h('input', {
+                className: 'bf-input', style: { width: '100%' }, value: loreNew.id,
+                placeholder: 'id（字母数字-连字符，如 night-market）', 'aria-label': '见闻 id',
+                onChange: (e) => setLoreNew({ ...loreNew, id: e.target.value }),
+              }),
+              h('input', {
+                className: 'bf-input', style: { width: '100%', marginTop: 6 }, value: loreNew.keys,
+                placeholder: '触发词，逗号分隔', 'aria-label': '触发词',
+                onChange: (e) => setLoreNew({ ...loreNew, keys: e.target.value }),
+              }),
+              h('input', {
+                className: 'bf-input', style: { width: '100%', marginTop: 6 }, value: loreNew.oneLine,
+                placeholder: '一行摘要（≤40 字，会注入 prompt）', 'aria-label': '一行摘要',
+                onChange: (e) => setLoreNew({ ...loreNew, oneLine: e.target.value }),
+              }),
+              h('textarea', {
+                style: { marginTop: 6, minHeight: 80 }, value: loreNew.body,
+                placeholder: '正文（可选；不注入）', 'aria-label': '见闻正文',
+                onChange: (e) => setLoreNew({ ...loreNew, body: e.target.value }),
+              }),
+              h('div', { className: 'bf-edit-actions' },
+                h(Btn, { small: true, disabled: !!busy || !String(loreNew.id || '').trim(), onClick: loreSave }, '创建'),
+                h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => setLoreNew(null) }, '取消'),
+              ),
+            ) : null,
+            loreEntries.length
+              ? loreEntries.map((e) => h('div', {
+                  key: e.id, style: { display: 'flex', alignItems: 'center', gap: 6, padding: '4px 0', opacity: e.disabled ? .55 : 1 },
+                },
+                  e.disabled === true ? h('div', {
+                    className: 'bf-list-btn', style: { flex: 1, minWidth: 0, cursor: 'default' },
+                  }, h('span', { className: 'l', style: { textDecoration: 'line-through' } }, e.id),
+                     h('span', { className: 'm' }, '已删除')) : h('button', {
+                    className: 'bf-list-btn', style: { flex: 1, minWidth: 0 },
+                    'aria-current': String((curLore || {}).id === e.id),
+                    onClick: () => { setLoreId(e.id); setLoreDraft(null) },
+                  }, h('span', { className: 'l' }, e.id),
+                     h('span', { className: 'm' }, e.usedToday ? '今天用过' : '可用')),
+                  e.disabled === true
+                    ? h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => loreRestore(e.id) }, '恢复')
+                    : h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => loreRemove(e.id) }, '删'),
+                  e.disabled === true
+                    ? h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => lorePurge(e.id) }, '彻底删除')
+                    : null,
+                ))
+              : h('div', { className: 'bf-note' }, '卡里还没有 loreIndex。'),
+          ),
+          h('div', null,
+            h('div', { className: 'bf-card-head' },
+              h('span', { className: 'bf-card-title' }, '正文（不注入，命中才读）'),
+              h('span', { className: 'bf-card-note' }, curLore ? curLore.chars + ' 字符' : ''),
+              h(Sp),
+              curLore && !loreDraft && !loreNew
+                ? h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: loreStartEdit }, '编辑') : null,
+            ),
+            curLore && loreDraft ? h('div', null,
+              h('input', {
+                className: 'bf-input', style: { width: '100%' }, value: loreDraft.keys,
+                placeholder: '触发词，逗号分隔', 'aria-label': '触发词',
+                onChange: (e) => setLoreDraft({ ...loreDraft, keys: e.target.value }),
+              }),
+              h('input', {
+                className: 'bf-input', style: { width: '100%', marginTop: 6 }, value: loreDraft.oneLine,
+                placeholder: '一行摘要（≤40 字，会注入 prompt）', 'aria-label': '一行摘要',
+                onChange: (e) => setLoreDraft({ ...loreDraft, oneLine: e.target.value }),
+              }),
+              h('textarea', {
+                style: { marginTop: 6, minHeight: 180 }, value: loreDraft.body, 'aria-label': '见闻正文',
+                onChange: (e) => setLoreDraft({ ...loreDraft, body: e.target.value }),
+              }),
+              h('div', { className: 'bf-edit-actions' },
+                h(Btn, { small: true, disabled: !!busy, onClick: loreSave }, '保存'),
+                h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => setLoreDraft(null) }, '取消'),
+              ),
+            ) : curLore ? h('div', null,
+              h('div', { className: 'bf-note', style: { marginBottom: 6 } }, '键：' + (curLore.keys || []).join(' / ')),
+              h('div', { className: 'bf-pf-sub', style: { marginBottom: 8 } }, curLore.oneLine),
+              h('pre', { className: 'bf-doc', style: { maxHeight: 360 } }, curLore.body || '（正文文件缺失）'),
+            ) : h('div', { className: 'bf-note' }, '选一条见闻看正文。'),
+          ),
+        ),
+      )
+
+
+      const materialsTab = h('div', { className: 'bf-pagebody' }, bankCard, loreCard)
+
+      const budgetCard = h(Card, null,
+        h('div', { className: 'bf-card-head' },
+          h('span', { className: 'bf-card-title' }, '五块预算'),
+          h('span', { className: 'bf-card-note' }, stats ? '合计 ' + stats.total + ' / ' + stats.totalMax : '等待编译数据'),
+        ),
+        per.length
+          ? per.map((x) => h('div', { className: 'bf-pf-budget', key: x.name },
+              h('span', { className: 'bf-note' }, PF_BLOCK_LABEL[x.name] || x.name),
+              h('div', { className: 'bf-bar' }, h('i', {
+                className: x.len > x.max ? 'over' : x.len > x.max * 0.9 ? 'warn' : '',
+                style: { width: Math.min(100, Math.round((x.len / (x.max || 1)) * 100)) + '%' },
+              })),
+              h('span', { className: 'bf-pf-num' }, x.len + '/' + x.max),
+            ))
+          : h('div', { className: 'bf-note' }, '暂无编译数据'),
+      )
+
+
+      /* ── ② 本轮实际注入：五块进度条 + 命中见闻 + 降级徽标 ── */
+      const injectLayers = inject && Array.isArray(inject.layers) ? inject.layers : []
+      const injectHits = inject && Array.isArray(inject.hits) ? inject.hits : []
+      const injectDegraded = inject && Array.isArray(inject.degraded) ? inject.degraded : []
+      const injectNotes = inject && Array.isArray(inject.notes) ? inject.notes : []
+      const injectCard = h('div', { 'data-block': 'persona-inject' },
+        h(Card, null,
+          h('div', { className: 'bf-card-head' },
+            h('span', { className: 'bf-card-title' }, '本轮实际注入'),
+            h('span', { className: 'bf-card-note' },
+              inject
+                ? (injectTag || '未知') + ' · 合计 ' + (Number(inject.total) || 0)
+                  + ' / ' + (Number(inject.totalMax) || 0) + ' 字符'
+                : ovd ? '暂无数据' : '正在连接…'),
+            h(Sp),
+            inject && Number(inject.totalMax) && Number(inject.total) > Number(inject.totalMax)
+              ? h(Tag, { kind: 'err' }, '超预算') : null,
+          ),
+          inject
+            ? h('div', null,
+                injectLayers.length
+                  ? injectLayers.map((l) => h('div', { className: 'bf-pf-budget', key: l.name },
+                      h('span', { className: 'bf-note' }, PF_BLOCK_LABEL[l.name] || l.name),
+                      h('div', { className: 'bf-bar' }, h('i', {
+                        className: Number(l.max) && Number(l.chars) > Number(l.max) ? 'over'
+                          : Number(l.max) && Number(l.chars) > Number(l.max) * 0.9 ? 'warn' : '',
+                        style: {
+                          width: Math.min(100, Math.round(
+                            ((Number(l.chars) || 0) / (Number(l.max) || 1)) * 100,
+                          )) + '%',
+                        },
+                      })),
+                      h('span', { className: 'bf-pf-num' }, (Number(l.chars) || 0) + '/' + (Number(l.max) || 0)),
+                    ))
+                  : h('div', { className: 'bf-note' }, '这轮没有分块统计（旧版账本事件）。'),
+                h('div', { className: 'bf-tools', style: { marginTop: 10 } },
+                  h('span', { className: 'bf-note' }, '命中'),
+                  injectHits.length
+                    ? injectHits.map((x, i) => h(Tag, { kind: 'cmt', key: i },
+                        (PF_HIT_LABEL[(x && x.kind)] || (x && x.kind) || '') + ' ' + String((x && x.id) || '')))
+                    : h('span', { className: 'bf-note' }, '无'),
+                  h(Sp),
+                  injectDegraded.length
+                    ? injectDegraded.map((d0, i) => h(Tag, { kind: 'warn', key: i },
+                        '降级 ' + String(d0 == null ? '' : d0)))
+                    : h(Tag, { kind: 'rep' }, '无降级'),
+                ),
+                inject.guard
+                  ? h('div', { className: 'bf-pf-sub' },
+                      '守卫：' + (inject.guard.level || 'ok')
+                      + (Number(inject.guard.len)
+                        ? ' · ' + inject.guard.len + ' / 软线 ' + (inject.guard.softMax || '—')
+                          + ' / 硬线 ' + (inject.guard.hardMax || '—')
+                        : ''))
+                  : null,
+                injectNotes.length
+                  ? h('div', { className: 'bf-pf-sub' },
+                      injectNotes.map((n, i) => h('div', { key: i }, '· ' + String(n == null ? '' : n))))
+                  : null,
+              )
+            : h('div', { className: 'bf-note' },
+                ovd ? '这轮账本里还没有 persona-inject 记录（未走卡链路或还没跑完）。' : '正在连接…'),
+          /* W7-2 发言门控一行：解释这轮为什么说 / 不说（与被注入的口径同源，不新增请求） */
+          h('div', {
+            className: 'bf-tools', 'data-block': 'persona-gate',
+            style: { marginTop: 10, paddingTop: 8, borderTop: '.5px solid var(--border-l2)' },
+          },
+            h('span', { className: 'bf-note st' }, '发言门控'),
+            injectGate
+              ? h(React.Fragment, null,
+                  h(SpeakGateTags, { gate: injectGate }),
+                  injectGate.reason ? h('span', { className: 'bf-note' }, '· ' + injectGate.reason) : null,
+                  injectGate.featText ? h('span', { className: 'bf-note' }, '· ' + injectGate.featText) : null,
+                )
+              : h('span', { className: 'bf-note' }, ovd ? '暂无数据' : '正在连接…'),
+          ),
+        ),
+      )
+
+
+      /* ── ③ 体检：说话还像它吗（近 N 条 vs 52,464 条基线） ── */
+      const ckMetrics = (ck && ck.metrics) || null
+      const ckN = Number(ck && ck.n) || 0
+      const ckMetric = (k) => Number(ckMetrics && ckMetrics[k]) || 0
+      // 至少有一个已知指标才算「有数据」；半截 metrics 按暂无数据处理，别渲染一排 0 假装体检过
+      const ckHasMetrics = !!ckMetrics && ['medianChars', 'periodPerComment', 'emojiRatio', 'questionRatio', 'avoidHits']
+        .some((k) => Number.isFinite(Number(ckMetrics[k])))
+      const ckView = PF_CHECKUP_VERDICT[(ck && ck.verdict && ck.verdict.level) || 'ok'] || PF_CHECKUP_VERDICT.ok
+      const ckSamples = (ck && Array.isArray(ck.samples) ? ck.samples : [])
+        .filter((s0) => s0 && typeof s0 === 'object')
+      const ckReasons = ck && ck.verdict && Array.isArray(ck.verdict.reasons) ? ck.verdict.reasons : []
+      const checkupCard = h('div', { 'data-block': 'persona-checkup' },
+        h(Card, null,
+          h('div', { className: 'bf-card-head' },
+            h('span', { className: 'bf-card-title' }, '体检'),
+            h('span', { className: 'bf-card-note' },
+              ck && ckN
+                ? '近 ' + ckN + ' 条 vs 52,464 条基线 · 窗口 ' + (Number(ck.windowDays) || 14) + ' 天'
+                : ck ? '暂无数据' : '正在连接…'),
+            h(Sp),
+            ck && ckN ? h(Tag, { kind: ckView.kind }, ckView.text) : null,
+          ),
+          !ck || !ckN || !ckHasMetrics
+            ? h('div', { className: 'bf-note' },
+                ck ? '暂无数据' + (ckReasons[0] ? '：' + ckReasons[0] : '') : '正在连接…')
+            : h('div', null,
+                h('div', { className: 'bf-grid-4' },
+                  h(Metric, { label: '中位字数', value: String(ckMetric('medianChars')) + ' 字', foot: '基线 19 字' }),
+                  h(Metric, { label: '句号 / 条', value: ckMetric('periodPerComment').toFixed(3), foot: '基线 0.170' }),
+                  h(Metric, { label: '表情占比', value: pctText(ckMetric('emojiRatio')), foot: '基线 31.4%' }),
+                  h(Metric, { label: '问号占比', value: pctText(ckMetric('questionRatio')), foot: '基线 7.4%' }),
+                ),
+                h('div', { className: 'bf-tools', style: { marginTop: 8 } },
+                  h('span', { className: 'bf-note' }, '禁用词命中 ' + pctText(ckMetric('avoidHits')) + '（基线 0）'),
+                  h(Sp),
+                  h('span', { className: 'bf-note' }, '样本 ' + ckN + ' 条'),
+                ),
+                ckReasons.length
+                  ? h('div', { style: { marginTop: 8 } },
+                      ckReasons.map((r, i) => h('div', { className: 'bf-note', key: i }, '· ' + r)))
+                  : h('div', { className: 'bf-note', style: { marginTop: 8 } }, '各项指标都在基线附近。'),
+                ckSamples.length
+                  ? h('div', { style: { marginTop: 8 } }, ckSamples.slice(0, 5).map((s0, i) => h('div', {
+                      key: (s0.bvid || '') + i,
+                      style: { padding: '6px 0', borderTop: i ? '.5px solid var(--border-l2)' : 0 },
+                    },
+                      h('div', { style: { fontSize: 13, lineHeight: '20px' } }, (i + 1) + '. ' + String(s0.text || '')),
+                      h('div', { className: 'bf-note' },
+                        [s0.bvid || '', s0.t ? hhmm(s0.t) : ''].filter(Boolean).join(' · ')),
+                    )))
+                  : null,
+              ),
+        ),
+      )
+
+
+      /* ── ④ 换卡对比：改了卡有变好吗（按 personaTag 分组，各 3 条评论 + 赞） ── */
+      const histTags = (hist && Array.isArray(hist.tags) ? hist.tags : [])
+        .filter((g) => g && typeof g === 'object')
+      const historyCard = h('div', { 'data-block': 'persona-history' },
+        h(Card, null,
+          h('div', { className: 'bf-card-head' },
+            h('span', { className: 'bf-card-title' }, '换卡对比'),
+            h('span', { className: 'bf-card-note' },
+              histTags.length
+                ? histTags.length + ' 组人设 · 每组近 3 条评论 + 赞'
+                : hist ? '暂无数据' : '正在连接…'),
+          ),
+          histTags.length
+            ? h('div', { className: 'bf-grid-2' }, histTags.map((g) => h('div', {
+                key: String(g.personaTag || ''),
+                style: {
+                  border: '.5px solid var(--border-l2)', borderRadius: 12,
+                  padding: '10px 12px', background: 'var(--bg-layer-1)',
+                },
+              },
+                h('div', { className: 'bf-tools' },
+                  h('span', { className: 'bf-strong', style: { fontSize: 13, lineHeight: '20px' } },
+                    String(g.personaTag || '未知')),
+                  h(Sp),
+                  h('span', { className: 'bf-note' },
+                    (Number(g.rounds) || 0) + ' 轮 · 赞 ' + (Number(g.likes) || 0)),
+                  g.lastAt ? h('span', { className: 'bf-note' }, hhmm(g.lastAt)) : null,
+                ),
+                (Array.isArray(g.samples) ? g.samples : []).filter((s0) => s0 && typeof s0 === 'object').length
+                  ? (Array.isArray(g.samples) ? g.samples : [])
+                      .filter((s0) => s0 && typeof s0 === 'object').map((s0, i) => h('div', {
+                      key: i, style: { padding: '6px 0', borderTop: '.5px solid var(--border-l2)' },
+                    },
+                      h('div', { style: { fontSize: 13, lineHeight: '20px' } }, String(s0.text || '')),
+                      h('div', { className: 'bf-note' }, (s0.bvid || '') + ' · 赞 ' + (Number(s0.likes) || 0)),
+                    ))
+                  : h('div', { className: 'bf-note', style: { marginTop: 6 } }, '这版人设还没有评论样本。'),
+              )))
+            : h('div', { className: 'bf-note' },
+                hist ? '还没有 persona-inject 归因数据（跑过卡轮后出现）。' : '正在连接…'),
+        ),
+      )
+
+
+
+      /* ── ③ 质量：体检 / 本轮注入 / 预算 / L0 / 今日状态 / 欠账；换卡对比与编译产物默认折叠 ── */
+      const qualityTab = h('div', { className: 'bf-pagebody' },
+        h('div', { className: 'bf-grid-2' }, checkupCard, injectCard),
+        h('div', { className: 'bf-grid-2' },
+        h(Card, null,
+          h('div', { className: 'bf-card-head' },
+            h('span', { className: 'bf-card-title' }, 'L0 六条'),
+            h('span', { className: 'bf-card-note' }, l0 ? (l0.ok ? '全部通过' : '有未通过项') : '暂无'),
+            h(Sp),
+            h(Tag, { kind: l0checks.length && l0pass === l0checks.length ? 'rep' : 'warn' },
+              'L0 ' + l0pass + '/' + (l0checks.length || 6)),
+          ),
+          l0checks.length
+            ? h('table', { className: 'bf-grid' },
+                h('thead', null, h('tr', null, ['判据', '结果', '明细'].map((t) => h('th', { key: t }, t)))),
+                h('tbody', null, l0checks.map((c) => h('tr', { key: c.id },
+                  h('td', null, c.name),
+                  h('td', null, h(Tag, { kind: c.level === 'pass' ? 'rep' : c.level === 'warn' ? 'warn' : 'err' },
+                    c.level === 'pass' ? '通过' : c.level === 'warn' ? '警示' : '未过')),
+                  h('td', null, c.detail || ''),
+                ))),
+              )
+            : h('div', { className: 'bf-note' }, '暂无 L0 结果'),
+        ),
+
+          budgetCard,
+        ),
+        h(Card, null,
+          h('div', { className: 'bf-card-head' },
+            h('span', { className: 'bf-card-title' }, '今日状态'),
+            h('span', { className: 'bf-card-note' }, '注入 P3 的那一块：心情 / 时段由当天日期决定'),
+          ),
+        h('div', { className: 'bf-grid-4' },
+          h(Metric, { label: '今日日期', value: (st && st.date) || '—', foot: 'mood seed 固定' }),
+          h(Metric, {
+            label: '心情', value: (st && st.mood && st.mood.label) || '—',
+            foot: '精力 ' + ((st && st.mood && st.mood.energy) ?? '—'),
+          }),
+          h(Metric, {
+            label: '时段', value: (st && st.timeOfDay && st.timeOfDay.label) || '—',
+            foot: '上限 ' + ((st && st.timeOfDay && st.timeOfDay.maxChars) ?? '—') + ' 字',
+          }),
+          h(Metric, { label: '沉默计数', value: String((st && st.skipStreak) ?? 0), foot: '连续没接上话' }),
+        ),
+
+        h('div', { className: 'bf-grid-2' },
+          h(Card, null,
+            h('div', { className: 'bf-card-head' },
+              h('span', { className: 'bf-card-title' }, '欠账'),
+              h('span', { className: 'bf-card-note' }, '宿主算，模型不用数'),
+            ),
+            h('div', { className: 'bf-chips' },
+              debtKeys.map((k) => h(Tag, { kind: 'warn', key: k }, '欠 ' + PF_DEBT_LABEL[k])),
+              st && st.recent && st.recent.debt && st.recent.debt.judgeHeavy
+                ? h(Tag, { kind: 'warn' }, '判断收尾偏多') : null,
+              !debtKeys.length && !(st && st.recent && st.recent.debt && st.recent.debt.judgeHeavy)
+                ? h(Tag, { kind: 'rep' }, '无欠账') : null,
+            ),
+            h('div', { className: 'bf-pf-sub' },
+              '最近 5 条形态：' + ((st && st.recent && st.recent.forms5 && st.recent.forms5.join(' / ')) || '—')),
+          ),
+        ),
+
+          h(Fold, {
+            id: 'cmp', label: '换卡对比', open: isFold('cmp'), onToggle: setFoldOpen,
+            sub: histTags.length ? histTags.length + ' 组人设 · 改了卡有变好吗' : (hist ? '还没有数据' : '正在连接…'),
+          }, historyCard),
+        ),
+        h(Fold, {
+          id: 'preview', label: '编译产物', open: isFold('preview'), onToggle: setFoldOpen,
+          sub: pvText ? (pv.tag || '') + ' · ' + pvText.length + ' 字符 · 这段就是本轮真正注入的内容' : '暂无编译结果',
+        },
+          h(Card, { p0: true },
+            h('div', { className: 'bf-card-head' },
+              h('span', { className: 'bf-card-title' }, '编译产物'),
+              h('span', { className: 'bf-card-note' }, pvText ? pvText.length + ' 字符 · ' + (pv.tag || '') : '暂无'),
+            ),
+            pvText
+              ? h('div', null,
+                  h('div', { className: 'bf-note', style: { marginBottom: 8 } },
+                    '前段在章程之前、后段在整轮 prompt 末尾；这段文本就是本轮真正会注入的内容。'),
+                  h('pre', { className: 'bf-doc', style: { maxHeight: 360 } }, pvText),
+                  (pv.notes || []).map((n, i) => h('div', { className: 'bf-note', key: i, style: { marginTop: 4 } }, '· ' + n)),
+                )
+              : h('div', { className: 'bf-note' }, '暂无编译结果'),
+          ),
+
+        ),
+        h('div', { className: 'bf-sech', style: { marginTop: 8 }, role: 'heading', 'aria-level': '3' },
+          h('span', { className: 'bf-sech-t' }, '高级'), h('span', { className: 'bf-note' }, '平时不用动')),
+        h('details', { className: 'bf-group' },
+          h('summary', null, '高级：JSON 编辑（保存写入用户卡并留版本快照）'),
+          h('div', { style: { marginTop: 8 } },
+            h('textarea', {
+              className: 'bf-json', 'aria-label': '人设卡 JSON',
+              value: jsonDraft == null ? JSON.stringify(card || {}, null, 2) : jsonDraft,
+              onChange: (e) => setJsonDraft(e.target.value),
+            }),
+            jsonErr ? h('div', { className: 'bf-inline-err', style: { marginTop: 8 } }, jsonErr) : null,
+            h('div', { className: 'bf-edit-actions' },
+              h(Btn, { variant: 'primary', disabled: !card || !!busy, onClick: saveCard }, '保存并生效'),
+              h(Btn, {
+                variant: 'ghost', disabled: jsonDraft == null,
+                onClick: () => { setJsonDraft(null); setJsonErr('') },
+              }, '重置为当前卡'),
+            ),
+            h('div', { className: 'bf-pf-sub' },
+              '保存会校验 schema + L0 前六条（红线三件套/禁止句/手段表/词频/矛盾/示例），失败返回字段级错误。'),
+          ),
+        ),
+
+        h(LegacyFallback, { legacy, onChanged: refreshAll }),
+        h(Fold, { id: 'vers', label: '版本快照', open: isFold('vers'), onToggle: setFoldOpen,
+          sub: versions.length + ' 份 · 保留最近 20 份' }, h('div', { style: { paddingTop: 10 } },
+        h(Card, null,
+          h('div', { className: 'bf-card-head' },
+            h('span', { className: 'bf-card-title' }, '版本快照'),
+            h('span', { className: 'bf-card-note' }, versions.length + ' 份 · 保留最近 20 份'),
+          ),
+          versions.length
+            ? h('div', { className: 'bf-tbl-wrap' }, h('table', { className: 'bf-grid' },
+                h('thead', null, h('tr', null, ['快照', '时间', ''].map((t, i) => h('th', { key: i }, t)))),
+                h('tbody', null, versions.map((v) => h('tr', { key: v.name },
+                  h('td', { className: 'mono' }, v.name),
+                  h('td', { className: 'mono' }, new Date(v.mtime).toLocaleString()),
+                  h('td', null,
+                    h(Btn, { small: true, variant: 'ghost', disabled: !!busy, onClick: () => restore(v.name) }, '回滚')),
+                ))),
+              ))
+            : h('div', { className: 'bf-note' }, '还没有版本快照；保存卡或回滚后会出现。'),
+        ),
+
+        )),
+      )
+
+      const tabsBar = h('div', { className: 'bf-pftabs', role: 'tablist', 'aria-label': '人设' },
+        PERSONA_TABS.map(([k, label]) => h('button', {
+          key: k, role: 'tab', 'aria-selected': String(tab === k), onClick: () => setTab(k),
+        }, label)))
+
+      /* 「现在是谁」一行：名字 / 版本 / 生效状态 / L0 / 字符数 / 上轮注入。v4 在页头工具栏、这一行、
+       * 人设卡标题各说一遍；现在只在这里说，卡标题只留 id 与许可。 */
+      const whoName = cur ? (cur.name || cur.id) : (card ? (card.name || card.id) : '')
+      const whoVersion = cur?.version || card?.version || ''
+      const whoNow = whoName ? whoName + (whoVersion ? ' @' + whoVersion : '') : ''
+      const identity = (cur ? (cur.name || cur.id) : (card ? card.name : '未加载'))
+        + (cur?.version ? ' @' + cur.version : '') + ' · ' + modeInfo.text
+        + (l0checks.length ? ' · L0 ' + l0pass + '/' + l0checks.length : '')
+        + (stats ? ' · ' + stats.total + '/' + stats.totalMax + ' 字符' : '')
+      const pfLoaded = !!(persona && persona.data) || !!(initial && initial.persona)
+      const head = h('div', { className: 'bf-who', 'data-block': 'persona-who', title: identity },
+        h('span', { className: 'bf-whoava', 'aria-hidden': 'true' }, (whoName || card?.id || '未').slice(0, 1)),
+        h('div', { className: 'bf-whom' },
+          h('div', { className: 'bf-whon' },
+            whoNow || (pfLoaded ? '未加载' : '正在连接…'),
+            whoNow ? h(Pill, { tone: legacy ? 'warn' : mode === 'card' ? 'ok' : 'err' }, modeInfo.text) : null,
+            card && card.identity && card.identity.oneLiner ? h('span', { className: 'bf-note' }, card.identity.oneLiner) : null),
+          h('div', { className: 'bf-whos' },
+            'L0 ' + l0pass + '/' + (l0checks.length || 6) + ' · 语料 ' + ((d.bank || {}).total ?? 0) + ' 条'
+            + (stats ? ' · ' + stats.total + '/' + stats.totalMax + ' 字符' : '')),
+          h('div', { className: 'bf-whoq' }, '上轮注入 ',
+            injectTag ? h(React.Fragment, null, h(Tag, { kind: 'like' }, injectTag),
+              inject && Number(inject.totalMax) ? h('span', null, (Number(inject.total) || 0) + ' / ' + Number(inject.totalMax) + ' 字符') : null)
+              : h('span', null, ovd ? '暂无数据' : '正在连接…'))),
+        msg ? h('span', { className: 'bf-note', role: 'status' }, msg) : null,
+        h(Btn, { small: true, variant: 'ghost', onClick: refreshAll, 'aria-label': '刷新人设数据' }, h(Icon, { name: 'refresh' }), '刷新'),
+      )
+
+      const body = tab === 'card' ? cardTab : tab === 'materials' ? materialsTab : qualityTab
+
+      return h('div', { className: 'bf-pagebody' },
+        legacy ? h('div', { className: 'bf-banner warn' },
+          h('span', null, '配置里填了 personaPrompt：本轮走 legacy 直通，本页的卡与编译预览不生效；切预设只改 active.json，不会覆盖配置。'
+            + '要回到人设卡，去「质量 → 高级 → 回滚出口」点「清空：回到人设卡」。')) : null,
+        mode === 'missing' ? h('div', { className: 'bf-banner error' },
+          h('span', null, '人设卡读不到：' + (health.detail || '未知原因') + '，可切一个内置预设恢复。')) : null,
+        err ? h('div', { className: 'bf-banner error' }, h('span', null, '读取失败：' + err)) : null,
+        h(Card, null, head, tabsBar, body))
+    }
+
+    /* ═══════════════════════ §6 今日（原「概览」，v5 一屏工作台） ═══════════════════════
+     * v4 是 8 张卡竖排（约 1480px）；v5 = 提示区 → 今天数字 → 最近说的 │ 下一轮 / 近 7 天 / 上一轮 / 人设，
+     * 空闲态一屏放得下；运行中多一条吸顶运行条 + 首屏实时流。
+     * 五条原则：异常才出声 · 一个事实只说一遍 · 先结论后细节 · 主操作只在吸顶栏 · 渐进披露。 */
 
     const Metric = ({ label, value, unit, foot, bar, tone }) =>
       h('div', { className: 'bf-metric' },
@@ -3367,34 +3698,159 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /**
-     * 运行详情（原「实时」页并入概览）：
-     *  - 运行中：阶段轨 + 秒表 + 工具/动作统计 + 事件流（可筛选、自动滚动、降级提示）；
-     *  - 空闲：折叠成一行摘要 + [跑一轮]。
-     */
-    function RunningDetail({ live, round, onRun, onStop }) {
+
+
+    /** 秒表：<1h 用 mm:ss，≥1h 用 h:mm:ss（原来的纯 mm:ss 跑过一小时会显示 534:21 这种没人看得懂的串） */
+    const fmtMMSS = (ms) => {
+      const s = Math.max(0, Math.round((Number(ms) || 0) / 1000))
+      const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0')
+      if (s < 3600) return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0')
+      return Math.floor(s / 3600) + ':' + mm + ':' + String(s % 60).padStart(2, '0')
+    }
+    const n0 = (v) => Number(v) || 0
+
+    /** 距上一轮值班过了几天（不知道就 null） */
+    const daysSinceLastRun = (round) => {
+      const ms = Date.parse(String((round && round.lastRunAt) || ''))
+      return Number.isFinite(ms) && ms > 0 ? Math.floor((Date.now() - ms) / 86400_000) : null
+    }
+
+    /** 「跑一轮」被挡住的原因（只认「确定没准备好」的信号；探测中 / 首帧未到一律不拦） */
+    const runBlockers = (data, hasData) => {
+      const out = []
+      if (!hasData) return out
+      if (data.account && data.account.loggedIn === false) out.push('未登录')
+      const h0 = data.health || {}
+      if (h0.cli !== undefined && h0.cli !== null && !h0.cli) out.push('找不到 dsh CLI')
+      return out
+    }
+
+    /** 需要主人处理的事（v5 把 v4 的异常横幅 + 状态条 + 人设与健康卡收成这一处）。
+     *  每条 { tone: 'warn' | 'error', text, sub, act, label }；act 由 ConsolePage 统一分发。
+     *  没有问题就一条都不出 —— 「一切正常」由页面上的那一行负责。 */
+    function collectAlerts(data, hasData) {
+      const out = []
+      if (!hasData) return out
+      const duty = data.duty || {}
+      const round = data.round || {}
+      const health = data.health || {}
+      const inbox = data.inbox
+      const sb = data.shadowban && typeof data.shadowban === 'object' ? data.shadowban : null
+      const running = !!round.running
+
+      /* 压审：熔断排最前（红），只是有不可见排第二（黄） */
+      if (sb && sb.tripped) {
+        out.push({
+          tone: 'error',
+          text: '疑似压审：今天已有 ' + n0(sb.todayInvisible) + ' 条评论发出后不可见，自动值班已暂停（手动跑一轮不受影响）。',
+          sub: '复核 ' + n0(sb.visible) + '/' + n0(sb.checked) + ' 条公开可见',
+          act: 'ack-shadowban', label: '我已确认，恢复值班',
+        })
+      } else if (sb && n0(sb.invisible) > 0) {
+        out.push({
+          tone: 'warn', text: '近 7 天 ' + sb.invisible + '/' + sb.checked + ' 条评论发出后不可见（疑似压审）',
+          sub: '换主号翻一下评论区确认，别重发同文。', act: 'goto-invisible', label: '看是哪条',
+          bvid: Array.isArray(sb.items) && sb.items[0] ? sb.items[0].bvid : '',
+        })
+      }
+      if (health && health.cli !== undefined && health.cli !== null && !health.cli) {
+        out.push({ tone: 'error', text: '找不到 dsh CLI，值班轮跑不起来',
+          sub: '到「配置 → 模型与环境」填写 dshBin。', act: 'goto-env', label: '去设置' })
+      }
+      if (health && health.routeOk === false) {
+        out.push({ tone: 'error', text: '控制台路由未挂载', sub: '/api/bili-fenshen 不可用：重启宿主，或检查插件是否加载成功。' })
+      }
+      if (round && round.lastCode != null && round.lastCode !== 0) {
+        out.push({ tone: 'error', text: '上一轮异常退出（退出码 ' + round.lastCode + '）',
+          sub: (round.lastWhy || '未知来源') + (round.lastRunAt ? ' · ' + hhmm(round.lastRunAt) : '')
+            + ' · 看本轮报告，或到「配置 → 模型与环境 → 宿主日志」看尾部。',
+          act: 'goto-last-report', label: '看报告' })
+      }
+      if (inbox && n0(inbox.pendingReply) > 0) {
+        out.push({ tone: 'warn', text: n0(inbox.pendingReply) + ' 条回复还没跟',
+          sub: '下一轮会自动扫描；想现在就跟，跑一轮。', act: 'goto-pending', label: '查看' })
+      }
+      if (round && round.lastRound && round.lastRound.proactiveMissing) {
+        out.push({ tone: 'warn', text: '上一轮没有接话扫描记录',
+          sub: '看过视频却没扫描楼中楼 —— 检查 prompts/duty.md 的「接话扫描」纪律是否生效。' })
+      }
+      const daysSince = daysSinceLastRun(round)
+      if (!duty.autoDuty && daysSince != null && daysSince >= 7 && !running) {
+        out.push({ tone: 'warn', text: '自动值班已关闭，上次运行 ' + daysSince + ' 天前',
+          sub: (duty.scheduleLabel ? '排班已配：' + duty.scheduleLabel + '，' : '') + '但总开关关着。',
+          act: 'auto-on', label: '开启自动值班' })
+      }
+      return out
+    }
+
+    /** 账号：头像 + 昵称 + 等级，点一下重新扫码。v4 的整张「当前账号」卡收进吸顶栏；
+     *  粉丝 / 关注 / 硬币与值班无关，挪到「配置 → 模型与环境 → 数据位置」。 */
+    function AccountChip({ account, onLogin }) {
+      const [faceOk, setFaceOk] = React.useState(true)
+      const a = account || null
+      const uname = (a && a.uname) || ''
+      const showFace = !!(a && a.face && faceOk)
+      return h('button', {
+        className: 'bf-acct', onClick: onLogin, 'aria-label': '重新扫码登录',
+        title: a && a.mid ? uname + ' · UID ' + a.mid + ' · 点一下重新扫码' : '重新扫码登录',
+      },
+        h('span', { className: 'bf-avatar sm', 'aria-hidden': 'true' },
+          showFace
+            ? h('img', { src: a.face, alt: '', referrerPolicy: 'no-referrer', onError: () => setFaceOk(false) })
+            : (uname || 'B').slice(0, 1)),
+        h('span', { className: 'bf-acct-name' }, uname || '已登录'),
+        a && a.level != null ? h('span', { className: 'bf-lv' }, 'LV' + a.level) : null)
+    }
+
+    /** 运行条（吸顶）：阶段 + 秒表 + 本轮已用 + 实时流开关。中止按钮只在吸顶栏，这里不重复。 */
+    function RunBar({ live, round, quota, liveOpen, onToggleLive }) {
+      const d = live?.data || LIVE_EMPTY
+      const running = !!(d.running || (round && round.running))
+      const elapsed = useElapsed(running, d.startedAt, d.elapsedMs || (round && round.elapsedMs))
+      const phaseKey = (d.phase && d.phase.key) || (round && round.phase && round.phase.key) || 'think'
+      const phaseLabel = (d.phase && d.phase.label) || (round && round.phase && round.phase.label) || '思考'
+      const phaseIdx = Math.max(0, LIVE_PHASES.findIndex(([k]) => k === phaseKey))
+      const per = (quota && quota.perRound) || (d.quota && d.quota.perRound) || null
+      return h('div', { className: 'bf-runbar', role: 'status', 'aria-label': '本轮进度' },
+        h('span', { className: 'bf-pill' }, h('i', { className: 'bf-dot ok', 'aria-hidden': 'true' }), '运行中'),
+        h('span', { className: 'bf-live-clock', title: '本轮已运行' }, fmtMMSS(elapsed)),
+        h('ol', { className: 'bf-phase', 'aria-label': '阶段：' + phaseLabel },
+          LIVE_PHASES.map(([k, label], i) => h('li', { key: k, className: i < phaseIdx ? 'done' : i === phaseIdx ? 'cur' : '' }, label))),
+        h(Sp),
+        per
+          ? h('span', { className: 'bf-note' },
+              '本轮 看 ' + n0(per.picked) + ' · 赞 ' + n0(per.likes) + ' · 评 ' + n0(per.comments) + ' · 接话 ' + n0(per.proactive))
+          : null,
+        h(Btn, { small: true, variant: 'ghost', onClick: onToggleLive, 'aria-expanded': !!liveOpen },
+          liveOpen ? '收起实时' : '展开实时'))
+    }
+
+    /** 实时流（原「运行详情」运行态）：它正在做什么。可筛选、自动滚动、断流时写明在降级轮询。 */
+    function LivePanel({ live, round }) {
       const d = live?.data || LIVE_EMPTY
       const mode = live?.mode || 'poll'
       const err = live?.error || ''
-      const running = !!(d.running || (round && round.running))
-      const elapsed = useElapsed(running, d.startedAt, d.elapsedMs || (round && round.elapsedMs))
       const [filter, setFilter] = React.useState('all')
       const [autoScroll, setAutoScroll] = React.useState(true)
       const bodyRef = React.useRef(null)
       const events = d.events || []
-      const shown = filter === 'all' ? events : events.filter((e) => (e.kind || 'text') === filter)
+      const counts = React.useMemo(() => {
+        const c = {}
+        for (const e of events) { const k = (e && e.kind) || 'text'; c[k] = (c[k] || 0) + 1 }
+        return c
+      }, [events])
+      const shown = React.useMemo(
+        () => (filter === 'all' ? events : events.filter((e) => ((e && e.kind) || 'text') === filter)),
+        [events, filter])
       const stats = d.stats || (round && round.stats) || {}
       const acts = stats.actions || {}
       const toolTotal = Object.values(stats.tools || {}).reduce((n, v) => n + (Number(v) || 0), 0)
-      const phaseKey = (d.phase && d.phase.key) || (round && round.phase && round.phase.key) || 'think'
-      const phaseLabel = (d.phase && d.phase.label) || (round && round.phase && round.phase.label) || '思考'
-      const phaseIdx = Math.max(0, LIVE_PHASES.findIndex(([k]) => k === phaseKey))
 
       React.useEffect(() => {
         const el = bodyRef.current
-        if (!el || !autoScroll || !running) return
+        if (!el || !autoScroll) return
         el.scrollTop = el.scrollHeight
-      }, [events.length, autoScroll, running])
+      }, [shown.length, autoScroll])
 
       const onScroll = () => {
         const el = bodyRef.current
@@ -3403,417 +3859,47 @@ window.__ModuleLoader__.load({
         if (!nearBottom && autoScroll) setAutoScroll(false)
       }
 
-      if (!running) {
-        const lr = round?.lastRound || null
-        const c = lr?.counts || {}
-        const lastAt = lr?.endedAt || round?.lastRunAt
-        return h(Card, null,
-          h('div', { className: 'bf-card-head' },
-            h('span', { className: 'bf-card-title' }, '运行'),
-            h('span', { className: 'bf-card-note' }, lastAt ? '上次 ' + hhmm(lastAt) : '还没跑过'),
-            h(Sp),
-            h(Btn, { small: true, variant: 'primary', onClick: onRun }, T.run),
-          ),
-          h('div', { className: 'bf-tools' },
-            h(Pill, { tone: 'off' }, '空闲'),
-            h('span', { className: 'bf-note' },
-              lr
-                ? `上一轮 看 ${c.views ?? 0} · 赞 ${c.likes ?? 0} · 评 ${c.comments ?? 0} · 接话 ${c.proactive ?? 0}` +
-                  ` · 跳过 ${c.skips ?? 0} · 耗时 ${fmtDur(lr.durationMs)}`
-                : '还没有跑过；点「跑一轮」开始。'),
-            err ? h('span', { className: 'bf-note' }, '· 实时流：' + err) : null,
-          ),
-        )
-      }
-
-      return h(Card, { p0: true },
-        h('div', { className: 'bf-card-head' },
-          h('span', { className: 'bf-card-title' }, '运行详情'),
-          h(Pill, { tone: 'ok' }, '运行中'),
-          mode === 'poll' ? h(Tag, { kind: 'warn' }, '降级轮询') : null,
-          h('span', { className: 'bf-live-clock' }, fmtDur(elapsed)),
-          h('span', { className: 'bf-card-note' }, '· ' + phaseLabel),
-          h(Sp),
-          h('span', { className: 'bf-note' }, '自动滚动'),
-          h(Switch, { checked: autoScroll, label: '自动滚动', onChange: setAutoScroll }),
-          h(Btn, { small: true, variant: 'danger', onClick: onStop }, T.stop),
-        ),
-        h('div', { className: 'bf-stages', style: { '--n': LIVE_PHASES.length, marginTop: 4 } },
-          LIVE_PHASES.map(([k, label], i) => h('div', {
-            key: k, className: 'bf-stage' + (i <= phaseIdx ? ' done' : ''),
-          }, h('b'), h('span', null, label),
-             h('em', null, i < phaseIdx ? '完成' : i === phaseIdx ? '进行中' : '等待'))),
-        ),
-        h('div', { className: 'bf-tools', style: { margin: '8px 0' } },
-          h('span', { className: 'bf-note st' }, '事件流'),
+      return h(Card, { className: 'bf-live-panel' },
+        h('div', { className: 'bf-live-h' },
+          h('span', { className: 'bf-note st' }, '它正在做什么'),
           h('span', { className: 'bf-note' },
-            `· 工具 ${toolTotal} 次 · 赞 ${acts.like || 0} · 评 ${acts.comment || 0}` +
-            ` · 接话 ${acts.proactive || 0} · 扫描 ${acts.scan || 0} · 动态 ${acts.dynamic || 0}`),
+            '· 工具 ' + toolTotal + ' 次 · 赞 ' + n0(acts.like) + ' · 评 ' + n0(acts.comment)
+            + ' · 接话 ' + n0(acts.proactive) + ' · 扫描 ' + n0(acts.scan)),
           stats.errors ? h(Tag, { kind: 'err' }, '错误 ' + stats.errors) : null,
           h(Sp),
           LIVE_KINDS.map(([k, label]) => h('button', {
             key: k, className: 'bf-chipbtn', 'aria-pressed': String(filter === k), onClick: () => setFilter(k),
-          }, label + (k === 'all' ? ' ' + events.length : ' ' + events.filter((e) => (e.kind || 'text') === k).length))),
-        ),
+          }, label + ' ' + (k === 'all' ? events.length : (counts[k] || 0))))),
         h('div', { className: 'bf-live-body', ref: bodyRef, onScroll },
           shown.length
             ? shown.map((e, i) => h(LiveLine, { key: e?.seq != null ? e.seq : i, e }))
-            : h('div', { className: 'bf-live-empty' }, '等待第一条事件…（工具调用 / 推理 / 宿主日志都会出现在这里）'),
-        ),
+            : h('div', { className: 'bf-live-empty' }, '等待第一条事件…（工具调用 / 推理 / 宿主日志都会出现在这里）')),
         h('div', { className: 'bf-live-foot' },
-          h('span', null, '事件 ' + events.length + ' · 筛选后 ' + shown.length),
-          err ? h('span', { className: 'bf-live-err' }, err) : null,
-          h('span', null, 'SSE 优先，断线降级轮询'),
-        ),
-      )
+          h('span', null, '事件 ' + events.length + (filter !== 'all' ? ' · 筛选后 ' + shown.length : '')),
+          err ? h('span', { className: 'bf-live-err', role: 'status' }, err) : null,
+          h('span', null, '自动滚动'),
+          h(Switch, { checked: autoScroll, label: '自动滚动', onChange: setAutoScroll })))
     }
 
-    /** 今日产出：数字带 + 最近 3 条它说过的话 */
-    /** 当前账号：头像 + 昵称/UID + 关键数字（粉丝/关注/硬币/等级）+ 凭证状态与重新登录
-     *  三态：还没拿到信封（loaded=false）→「读取中」；拿到但未登录 → 登录引导；已登录 → 资料。 */
-    function AccountCard({ account, onLogin, loaded = true }) {
-      const [faceOk, setFaceOk] = React.useState(true)
-      const a = account || null
-      const loggedIn = !!a && a.loggedIn !== false
-      const uname = (a && a.uname) || ''
-      const initial = (uname || 'B').slice(0, 1)
-      const showFace = !!(loggedIn && a && a.face && faceOk)
-      const stat = (v) => (v == null || v === '' ? '—' : (typeof v === 'number' ? fmtNum(v) : String(v)))
-      const stats = [
-        ['粉丝', a ? a.fans : null],
-        ['关注', a ? a.following : null],
-        ['硬币', a ? a.coins : null],
-      ]
-      const note = !loaded ? '读取中…'
-        : !loggedIn ? '未登录'
-          : a.stale ? '凭证有效（信息为缓存）' : '凭证有效'
-      return h(Card, null,
-        h('div', { className: 'bf-card-head' },
-          h('span', { className: 'bf-card-title' }, '当前账号'),
-          h('span', { className: 'bf-card-note' }, note),
-          loggedIn && a.checkedAt
-            ? h('span', { className: 'bf-card-note' }, '· 检查于 ' + hhmmss(a.checkedAt)) : null,
-          h(Sp),
-          h(Btn, { small: true, variant: 'ghost', onClick: onLogin }, loggedIn ? '重新登录' : '扫码登录'),
-        ),
-        h('div', { className: 'bf-account' },
-          h('div', { className: 'bf-avatar', 'aria-hidden': 'true' },
-            showFace
-              ? h('img', {
-                  src: a.face, alt: uname || '头像', referrerPolicy: 'no-referrer',
-                  onError: () => setFaceOk(false),
-                })
-              : initial),
-          h('div', { className: 'bf-account-main' },
-            h('div', { className: 'bf-account-name' },
-              h('span', null, loggedIn ? (uname || '已登录') : (loaded ? '未登录' : '读取中…')),
-              loggedIn && a.vip ? h('span', { className: 'bf-lv' }, '大会员') : null,
-              loggedIn && a.level != null ? h('span', { className: 'bf-lv' }, 'LV' + a.level) : null,
-            ),
-            h('div', { className: 'bf-account-meta' },
-              loggedIn && a.mid ? 'UID ' + a.mid : 'UID —'),
-          ),
-          h('div', { className: 'bf-acct-stats' }, stats.map(([k, v]) => h('div', { className: 'bf-acct-stat', key: k },
-            h('div', { className: 'bf-acct-stat-v' }, stat(v)),
-            h('div', { className: 'bf-acct-stat-k' }, k),
-          ))),
-        ),
-      )
-    }
+    /** 最近说的：一条一行，带状态（已回复 / 待回 / 不可见） */
+    const SaidRow = React.memo(function SaidRow({ e, invisible, onClick }) {
+      let status = h(Tag, null, '评论')
+      if (e.type === 'reply-out') status = h(Tag, { kind: 'cmt' }, '接话')
+      else if (e.type === 'dynamic') status = h(Tag, { kind: 'like' }, '动态')
+      else if (invisible) status = h(Tag, { kind: 'err' }, '不可见')
+      else if (e.pending > 0) status = h(Tag, { kind: 'warn' }, '待回')
+      else if (e.replied) status = h(Tag, { kind: 'rep' }, '已回复')
+      return h('button', {
+        className: 'bf-said-r', onClick, disabled: !onClick,
+        title: onClick ? '到记录里看这条视频' : undefined,
+      },
+        h('span', { className: 'bf-said-t' }, e.text || '（正文未存档）'),
+        h('span', { className: 'bf-said-m' }, status,
+          e.title ? h('span', { className: 'ti' }, e.title) : null,
+          h('span', { className: 't' }, hhmm(e.t) || '')))
+    })
 
-    function TodayCard({ quota, presence, act, onGo }) {
-      const limits = quota.limits || {}
-      const today = dayKeyOf()
-      let views = null
-      if (act && act.days) {
-        views = flattenActivityEvents(act).filter((e) => e.type === 'view' && dayKeyOf(e.t) === today).length
-      }
-      const n = {
-        views: views == null ? (quota.picked ?? 0) : views,
-        likes: quota.likes ?? 0,
-        comments: quota.comments ?? 0,
-        proactive: quota.repliesProactive ?? 0,
-        dynamics: quota.dynamics ?? 0,
-      }
-      const sep = () => h('span', { className: 'bf-today-sep' }, '·')
-      const said = todayComments(act, 3)
-      const latest = (presence && presence.latest) || quota.latest || null
-      return h(Card, { p0: true },
-        h('div', { className: 'bf-card-head' },
-          h('span', { className: 'bf-card-title' }, '今日产出'),
-          h('span', { className: 'bf-card-note' }, today),
-        ),
-        h('div', { className: 'bf-today' },
-          h('span', { className: 'bf-today-item' }, h('span', { className: 'bf-today-n' }, String(n.views)), '看'),
-          sep(),
-          h('span', { className: 'bf-today-item' }, h('span', { className: 'bf-today-n' }, String(n.likes)), '赞'),
-          sep(),
-          h('span', { className: 'bf-today-item' }, h('span', { className: 'bf-today-n' }, String(n.comments)), '评'),
-          sep(),
-          h('span', { className: 'bf-today-item' }, h('span', { className: 'bf-today-n' }, String(n.proactive)), '接话'),
-          sep(),
-          h('span', { className: 'bf-today-item' }, h('span', { className: 'bf-today-n' }, String(n.dynamics)), '动态'),
-          limits.commentsPerDay ? h('span', { className: 'bf-note' }, '（评论上限 ' + limits.commentsPerDay + '）') : null,
-        ),
-        h('div', { className: 'bf-said', style: { marginTop: 12 } },
-          said.length
-            ? said.map((c, i) => h('div', { className: 'bf-said-row', key: i },
-                h('div', { className: 'bf-said-main' },
-                  h('div', { className: 'bf-said-text' }, c.text),
-                  h('div', { className: 'bf-said-meta' },
-                    h('span', { className: 'bf-note' }, (hhmm(c.t) || '') + (c.title ? ' · ' + c.title : '')),
-                    c.bvid ? h('span', { className: 'bf-bvid' }, c.bvid) : null,
-                  ),
-                ),
-              ))
-            : h('div', { className: 'bf-note' }, latest
-                ? '最近一条：' + latest.text
-                : '今天还没有发过评论。跑一轮后，它说过的话会出现在这里。'),
-        ),
-        h('div', { className: 'bf-card-foot' },
-          h('span', { className: 'bf-note' }, said.length ? '只显示今天最近 ' + said.length + ' 条' : ''),
-          h(Btn, { small: true, variant: 'ghost', onClick: () => onGo('activity') }, '全部活动'),
-        ),
-      )
-    }
-
-    /** 接话卡：今日 / 上轮扫描 / 接了几个 / 不接理由 / 未扫描红标 */
-    function ProactiveCard({ quota, round, act, onGo }) {
-      const scans = quota.replyScans ?? 0
-      const posted = quota.repliesProactive ?? 0
-      const skipped = quota.proactiveSkipped ?? 0
-      const lr = round?.lastRound || null
-      const lrc = lr?.counts || {}
-      const lastScans = lrc.scans ?? null
-      const lastProactive = lrc.proactive ?? null
-      const missing = lr ? !!lr.proactiveMissing : false
-      let lastScanEv = null
-      if (act && act.days) {
-        const evs = flattenActivityEvents(act).filter((e) => e.type === 'reply-scan' && e.t)
-        evs.sort((a, b) => String(b.t).localeCompare(String(a.t)))
-        lastScanEv = evs[0] || null
-      }
-      const reason = lastScanEv
-        ? (lastScanEv.decision === 'posted'
-            ? '接了 rpid ' + (lastScanEv.postedRpid ?? lastScanEv.targetRpid ?? '—')
-            : '不接' + (lastScanEv.reason ? '（' + lastScanEv.reason + '）' : ''))
-        : ''
-      return h(Card, null,
-        h('div', { className: 'bf-card-head' },
-          h('span', { className: 'bf-card-title' }, '接话'),
-          h('span', { className: 'bf-card-note' }, '每轮必须扫描，接不接自由'),
-          h(Sp),
-          missing ? h(Tag, { kind: 'err' }, '未扫描') : null,
-          h(Btn, { small: true, variant: 'ghost', onClick: () => onGo('activity') }, '看接话记录'),
-        ),
-        h('div', { className: 'bf-tools' },
-          h('span', { className: 'bf-note st' }, '今日'),
-          h('span', { className: 'bf-strong' }, '扫描 ' + scans + ' · 接 ' + posted + (skipped ? ' · 不接 ' + skipped : '')),
-          h('span', { className: 'bf-note' }, '·'),
-          h('span', { className: 'bf-note st' },
-            lastScans == null ? '上轮：无记录' : '上轮：扫描 ' + lastScans + ' → 接 ' + (lastProactive ?? 0)),
-          reason ? h('span', { className: 'bf-note' }, '· ' + reason) : null,
-        ),
-        missing
-          ? h('div', { className: 'bf-banner error', style: { marginTop: 8 } },
-              h('span', null, '上一轮有看视频但没有任何接话扫描记录 —— 检查 prompts/duty.md 的「接话扫描」纪律是否生效。'))
-          : null,
-      )
-    }
-
-    /** 配额：日累计 / 本轮 分栏，3×2 网格（不再有孤儿瓦片） */
-    function QuotaCard({ quota }) {
-      const limits = quota.limits || {}
-      const per = quota.perRound || {}
-      const cells = [
-        ['挑中', quota.picked, per.picked, limits.perDay],
-        ['评论', quota.comments, per.comments, limits.commentsPerDay],
-        ['点赞', quota.likes, per.likes, limits.likesPerDay],
-        ['动态', quota.dynamics, per.dynamics, limits.dynamicsPerDay],
-        ['跟进回复', quota.replies, per.replies, limits.repliesPerRound],
-        ['主动接话', quota.repliesProactive, per.proactive, limits.replyOthersPerRound],
-      ]
-      return h(Card, null,
-        h('div', { className: 'bf-card-head' },
-          h('span', { className: 'bf-card-title' }, '配额'),
-          h('span', { className: 'bf-card-note' }, '今日累计 / 本轮已用 / 上限'),
-          h(Sp),
-          h('span', { className: 'bf-note' }, '接话扫描 ' + (quota.replyScans ?? 0) + ' 次'),
-        ),
-        h('div', { className: 'bf-grid-6' }, cells.map(([label, day, roundN, limit]) => {
-          const used = Number(day) || 0
-          const lim = Number(limit) || 0
-          const ratio = lim > 0 ? Math.round((used / lim) * 100) : 0
-          return h('div', { className: 'bf-metric', key: label },
-            h('div', { className: 'bf-metric-label' }, label),
-            h('div', { className: 'bf-metric-value' }, String(used),
-              // 上限必须始终可见：0 = 该项关闭（动态默认 0），否则瓦片只有数字，标题里的「上限」形同虚设
-              lim ? h('small', null, '/ ' + lim) : h('small', null, '· 关')),
-            h('div', { className: 'bf-bar' }, h('i', {
-              // 用满（=100%）是正常状态，只有超配才标红；旧版 1/1 也标红，看着像出错
-              className: ratio > 100 ? 'over' : ratio >= 80 ? 'warn' : '',
-              style: { width: Math.min(100, ratio) + '%' },
-            })),
-            h('div', { className: 'bf-metric-foot' }, '本轮 ' + (Number(roundN) || 0)),
-          )
-        })),
-      )
-    }
-
-    /** 存在感（服务端算，available:false 时给说明而不是假 0） */
-    function PresenceCard({ presence }) {
-      const p = presence || {}
-      const avail = p.available !== false
-      // 「收到的赞」B站没有通知接口：likesAvailable:false 时必须显「无数据源」，
-      // 不能跟着 available 一起显示假 0（交付记录 §5 的承诺）。
-      const likesAvail = avail && p.likesAvailable !== false
-      const trend = Array.isArray(p.trend) ? p.trend : []
-      const max = Math.max(1, ...trend.map((x) => Number(x.count) || 0))
-      return h(Card, null,
-        h('div', { className: 'bf-card-head' },
-          h('span', { className: 'bf-card-title' }, '存在感（近 7 天）'),
-          h('span', { className: 'bf-card-note' }, '收到点赞 / 被回复 / 发出的评论'),
-        ),
-        h('div', { className: 'bf-grid-3' },
-          h(Metric, { label: '收到点赞', value: likesAvail ? fmtNum(p.likes7d ?? 0) : '—', foot: likesAvail ? '正向证据才算可见' : '无数据源' }),
-          h(Metric, { label: '被回复', value: fmtNum(p.replies7d ?? 0), foot: '来自通知流' }),
-          h(Metric, { label: '发出的评论', value: fmtNum(p.comments7d ?? 0), foot: '最近 7 天' }),
-        ),
-        p.note && (!avail || !likesAvail) ? h('div', { className: 'bf-note', style: { marginTop: 10 } }, p.note) : null,
-        avail && trend.length
-          ? h('div', { style: { marginTop: 12 } },
-              h('div', { className: 'bf-note', style: { marginBottom: 2 } }, '每日分布'),
-              h('div', { className: 'bf-spark' }, trend.map((d) => h('div', {
-                className: 'bf-spark-col', key: d.date, title: d.date + ' · ' + d.count,
-              },
-                h('div', { className: 'bf-spark-bars' },
-                  h('div', {
-                    className: 'bf-spark-b',
-                    style: { height: Math.max(2, Math.round((Number(d.count) || 0) / max * 44)) },
-                  })),
-                h('div', { className: 'bf-spark-l' }, String(d.date || '').slice(5)),
-              ))),
-            )
-          : null,
-        p.latest ? h('div', { style: { marginTop: 12, paddingTop: 10, borderTop: '.5px solid var(--border-l2)' } },
-          h('div', { className: 'bf-note' }, '最近一条评论' + (p.latest.title ? ' · ' + p.latest.title : '')),
-          h('div', { className: 'bf-quote', style: { marginTop: 4 } }, p.latest.text),
-          h('div', { className: 'bf-note' }, hhmm(p.latest.t) + (p.latest.bvid ? ' · ' + p.latest.bvid : '')),
-        ) : null,
-      )
-    }
-
-    /** 人设一句话 + 健康检查（各一行，可展开） */
-    function PersonaHealthCard({ persona, health, model, onGo, loaded = true }) {
-      const p = persona || {}
-      const ph = p.health || {}
-      const pact = p.active || {}
-      const preset = (p.presets || []).find((x) => x.id === pact.presetId) || null
-      // 生效的是用户自己编辑的卡（active.mode='file'，没有 presetId）时，preset 查不到，
-      // 但 p.card 里就有真实卡名/版本 —— 不能因此显示「未加载」。
-      const cardName = preset?.name || (p.card && p.card.name) || ''
-      const cardVer = preset?.version || (p.card && p.card.version) || ''
-      const l0checks = ((ph.l0 || {}).checks) || []
-      const legacy = ph.mode === 'legacy'
-      const items = [
-        {
-          id: 'cred', label: 'B站登录凭证', status: health.cred ? 'pass' : 'warn',
-          detail: health.cred ? '凭证文件存在（未联网校验）'
-            : loaded ? '没有凭证文件，先扫码登录' : '读取中…',
-        },
-        {
-          id: 'cli', label: 'dsh CLI', status: health.cli ? 'pass' : 'warn',
-          detail: health.cli || (loaded ? '未找到（可在设置里指定 dshBin）' : '读取中…'),
-        },
-        {
-          id: 'route', label: '控制台路由', status: health.routeOk ? 'pass' : 'fail',
-          detail: health.routeOk ? '已挂载 /api/bili-fenshen' : '未挂载',
-        },
-        {
-          id: 'model', label: '模型', status: (model.provider || model.name) ? 'pass' : 'warn',
-          detail: [model.provider, model.name, model.reasoningEffort].filter(Boolean).join(' / ') || '跟随当前会话默认',
-        },
-      ]
-      const bad = items.filter((x) => x.status !== 'pass').length
-      return h(Card, null,
-        h('div', { className: 'bf-card-head' },
-          h('span', { className: 'bf-card-title' }, '人设与健康'),
-          h('span', { className: 'bf-card-note' },
-            !loaded ? '读取中…' : bad ? bad + ' 项需注意' : '全部正常'),
-          h(Sp),
-          h(Btn, { small: true, variant: 'ghost', onClick: () => onGo('persona') }, '人设'),
-          h(Btn, { small: true, variant: 'ghost', onClick: () => onGo('settings') }, '设置'),
-        ),
-        h('div', { className: 'bf-tools' },
-          h(Pill, { tone: legacy ? 'warn' : 'ok' }, legacy ? 'legacy 直通' : '卡生效'),
-          h('span', { className: 'bf-strong' },
-            cardName ? cardName + (cardVer ? ' @' + cardVer : '') : (legacy ? '旧格式人设' : '未加载')),
-          l0checks.length
-            ? h(Tag, { kind: 'like' }, 'L0 ' + l0checks.filter((c) => c.level === 'pass').length + '/' + l0checks.length)
-            : null,
-          h(Tag, { kind: 'like' }, '语料 ' + ((p.bank || {}).total ?? 0) + ' 条'),
-          h('span', { className: 'bf-note' },
-            '· ' + items.filter((x) => x.status === 'pass').length + '/' + items.length + ' 检查通过'),
-        ),
-        h('details', { className: 'bf-group' },
-          h('summary', null, '健康检查明细'),
-          h('div', { className: 'bf-health', style: { marginTop: 6 } },
-            items.map((it) => h('div', { className: 'bf-kv-row', key: it.id },
-              h('span', { className: 'bf-kv-k' }, it.label),
-              h('span', { className: 'bf-kv-v' },
-                h(Tag, { kind: HEALTH_KIND[it.status] || 'warn' },
-                  it.status === 'pass' ? '通过' : it.status === 'warn' ? '注意' : '失败'),
-                h('span', { className: 'bf-note', style: { marginLeft: 8 }, title: it.detail }, it.detail),
-              ),
-            )),
-          ),
-        ),
-      )
-    }
-
-    /** 发言门控卡：回答「这轮为什么说 / 不说」（W7-2）。两态：有数据 / 暂无数据。
-     *  数据源就是概览信封的 round.speakGate（口径见 plan §8.5），缺失时退化为「暂无数据」而不是藏掉整块。
-     *  注意后端口径 = currentAcc || lastRound：空闲时这条是**上一轮**的判定，别写成「本轮」。 */
-    function SpeakGateCard({ gate, loaded, running }) {
-      return h('div', { 'data-block': 'overview-speak-gate' },
-        h(Card, null,
-          h('div', { className: 'bf-card-head' },
-            h('span', { className: 'bf-card-title' }, '发言门控'),
-            h('span', { className: 'bf-card-note' },
-              gate ? (running ? '本轮为什么说 / 不说' : '上一轮为什么说 / 不说') : loaded ? '暂无数据' : '正在连接…'),
-            h(Sp),
-            gate ? h(SpeakGateTags, { gate }) : null,
-          ),
-          gate
-            ? h('div', null,
-                gate.reason || gate.featText
-                  ? h('div', { className: 'bf-pf-sub' }, [gate.reason, gate.featText].filter(Boolean).join(' · '))
-                  : h('div', { className: 'bf-note' }, '后端没给理由（只拿到了模式与判定）。'),
-                h('div', { className: 'bf-tools', style: { marginTop: 6 } },
-                  h('span', { className: 'bf-note st' }, '判定'),
-                  h('span', { className: 'bf-strong', style: { fontSize: 13, lineHeight: '20px' } }, gate.decisionText),
-                  gate.decision === 'throttle' && gate.suggestedMaxComments
-                    ? h('span', { className: 'bf-note' }, gate.mode === 'enforce'
-                        ? '· 本轮评论上限压到 ' + gate.suggestedMaxComments + ' 条'
-                        : '· 建议本轮最多 ' + gate.suggestedMaxComments + ' 条（不强制）')
-                    : null,
-                  gate.decision === 'forced'
-                    ? h('span', { className: 'bf-note' }, '· 被回复 / 被 @ 直接放行，仍占配额') : null,
-                ),
-                h('div', { className: 'bf-note', style: { marginTop: 4 } }, gate.modeNote),
-                gate.modeKnown === false
-                  ? h('div', { className: 'bf-note' }, 'mode 字段缺失或无法识别，按观察档显示（不谎称在强制拦截）。')
-                  : null,
-              )
-            : h('div', { className: 'bf-note' },
-                loaded
-                  ? '还没有门控数据：这一轮没跑过带门控的值班，或门控已关闭。'
-                  : '正在连接…'),
-        ),
-      )
-    }
-
-    function OverviewPage({ rt, act, persona, live, onRun, onStop, onLogin, onGo }) {
+    function TodayPage({ rt, act, persona, live, onLogin, onGo, onAlert, liveOpen, onToggleLive }) {
       const data = (rt && rt.data) || {}
       // ⭐ 真正的信封一定有内容；空对象（首帧未到 / 失败兜底）不算「有数据」，
       //    否则会把未加载状态渲染成「未登录 / 未找到 / 数据 刚刚」这类假结论。
@@ -3823,98 +3909,402 @@ window.__ModuleLoader__.load({
       const quota = data.quota || {}
       const account = data.account || null
       const health = data.health || {}
-      const model = data.model || {}
       const presence = data.presence || null
-      const inbox = data.inbox || null
       const running = !!round.running || !!(live && live.data && live.data.running)
-      const nextLabel = duty.nextWindowLabel || round.nextWindowLabel || '—'
-      const mode = (rt && rt.mode) || 'poll'
-      const ageMs = (rt && rt.ageMs) || 0
       const err = (rt && rt.error) || ''
-      const speakGate = speakGateOf(round.speakGate)
 
-      const statusLine = h('div', { className: 'bf-statusline' },
-        running ? h(Pill, { tone: 'ok' }, '运行中') : h(Pill, { tone: 'off' }, '空闲'),
-        h(Pill, { tone: duty.autoDuty ? 'ok' : 'off' }, duty.autoDuty ? '自动值班开' : '自动值班关'),
-        h(Pill, { tone: 'off' }, '下一轮 ' + (duty.autoDuty ? nextLabel : '自动已关')),
-        account && account.loggedIn === false
-          ? h(Pill, { tone: 'warn' }, '未登录')
-          : h(Pill, { tone: 'ok' }, account ? (account.uname || '已登录') : '登录检查中'),
-        inbox && Number(inbox.pendingReply) > 0 ? h(Pill, { tone: 'warn' }, '待回 ' + inbox.pendingReply) : null,
-        h(Sp),
-        h(Freshness, { ageMs, mode, error: err, hasData }),
-      )
+      /* 首帧未到：按最终布局画骨架，不谎报任何结论 */
+      if (!hasData) {
+        return h('div', { className: 'bf-pagemain' },
+          h('span', { className: 'bf-sr', role: 'status' }, '正在连接…'),
+          err ? h('div', { className: 'bf-banner error', role: 'alert' }, h('span', null, '连接不上：' + err)) : null,
+          h('div', { className: 'bf-skel', style: { height: 18, width: 160, marginBottom: 24 } }),
+          h('div', { className: 'bf-wb' },
+            h('div', { className: 'bf-secs' },
+              h('div', { className: 'bf-skel', style: { height: 112 } }),
+              h('div', null,
+                h('div', { className: 'bf-skel', style: { height: 18, width: 96, marginBottom: 12 } }),
+                [0, 1, 2].map((i) => h('div', { key: i, className: 'bf-skel', style: { height: 54, marginBottom: 10 } })))),
+            h('div', { className: 'bf-skel', style: { height: 320 } })))
+      }
 
-      return h('div', null,
-        h(PageHeader, { title: PAGE_TITLE.overview, intro: PAGE_INTRO.overview },
-          account && account.loggedIn === false
-            ? h(Btn, { small: true, variant: 'ghost', onClick: onLogin }, T.login) : null,
-          h(IconBtn, { label: '刷新', onClick: () => rt && rt.refresh() }, '⟳'),
-          h(Btn, { variant: running ? 'danger' : 'primary', onClick: running ? onStop : onRun },
-            running ? T.stop : T.run),
-        ),
-        h('div', { className: 'bf-pagemain' },
-          h(Banner, { health, account, round, onLogin }),
-          statusLine,
-          h(AccountCard, { account, onLogin, loaded: hasData }),
-          h(TodayCard, { quota, presence, act, onGo }),
-          h(ProactiveCard, { quota, round, act, onGo }),
-          h(SpeakGateCard, { gate: speakGate, loaded: hasData, running }),
-          h(RunningDetail, { live, round, onRun, onStop }),
-          h(QuotaCard, { quota }),
-          h('div', { className: 'bf-grid-2' },
-            h(PresenceCard, { presence }),
-            h(PersonaHealthCard, { persona, health, model, onGo, loaded: hasData }),
-          ),
-          h('div', { className: 'bf-note', style: { paddingTop: 8, borderTop: '.5px solid var(--border-l2)' } },
-            '数据来源：账本 ' + (data.ledgerFile || '—') + ' · 家目录 ' + (data.home || '—') +
-            (account && account.stale ? ' · 账号信息为缓存值' : '')),
-        ),
-      )
+      const blockers = runBlockers(data, hasData)
+      const alerts = React.useMemo(() => collectAlerts(data, hasData), [data, hasData])
+      const sb = data.shadowban && typeof data.shadowban === 'object' ? data.shadowban : null
+      const invisibleRpids = React.useMemo(
+        () => (sb && Array.isArray(sb.items) ? sb.items.map((x) => Number(x && x.rpid)).filter(Number.isFinite) : []),
+        [sb])
+
+      /* ── 提示区：被挡住写原因；有问题出卡；都没事一行「一切正常」 ── */
+      let line = null
+      if (blockers.length) {
+        line = h('div', { className: 'bf-allclear warn', role: 'status' },
+          h('i', { className: 'bf-dot warn', 'aria-hidden': 'true' }),
+          '「跑一轮」暂不可用（按钮已灰）：' + blockers.join('、') + ' —— 处理后自动恢复可点')
+      } else if (!alerts.length) {
+        const parts = ['一切正常']
+        if (sb && n0(sb.checked)) parts.push('复核 ' + n0(sb.visible) + '/' + n0(sb.checked) + ' 公开可见')
+        else if (health.cred) parts.push('凭证有效')
+        line = h('div', { className: 'bf-allclear', role: 'status' },
+          h('i', { className: 'bf-dot ok', 'aria-hidden': 'true' }), parts.join(' · '))
+      }
+      const alertList = alerts.length
+        ? h('div', { className: 'bf-alerts', role: 'alert' }, alerts.map((a, i) =>
+            h('div', { className: 'bf-alert ' + (a.tone === 'error' ? 'error' : 'warn'), key: i },
+              h('i', { className: 'bf-dot ' + (a.tone === 'error' ? 'err' : 'warn'), 'aria-hidden': 'true' }),
+              h('div', null,
+                h('span', { className: 'bf-alert-t' }, a.text),
+                a.sub ? h('span', { className: 'bf-alert-s' }, a.sub) : null),
+              a.label ? h(Btn, { small: true, onClick: () => onAlert && onAlert(a) }, a.label) : null)))
+        : null
+
+      /* ── 今天：数字带自带进度。v4 的「今日产出」「配额」「运行卡上一轮」三处各说一遍，现在只说一遍 ── */
+      const limits = quota.limits || {}
+      const per = quota.perRound || {}
+      const todayKey = dayKeyOf()
+      const now = new Date()
+      const cells = [
+        { k: 'picked', label: '看', n: quota.picked, max: limits.perDay, off: n0(limits.perDay) === 0 },
+        { k: 'likes', label: '赞', n: quota.likes, max: limits.likesPerDay, off: n0(limits.likesPerDay) === 0 },
+        { k: 'comments', label: '评', n: quota.comments, max: limits.commentsPerDay, off: n0(limits.commentsPerDay) === 0 },
+        /* 接话只有「每轮上限」，没有每日上限：如实不给上限与进度条，不造一个看着像配额的假数 */
+        { k: 'proactive', label: '接话', n: quota.repliesProactive, max: null,
+          title: '每轮主动接话上限 ' + n0(limits.replyOthersPerRound) + '（不计入每日配额）' },
+        { k: 'dynamics', label: '动态', n: quota.dynamics, max: limits.dynamicsPerDay, off: n0(limits.dynamicsPerDay) === 0 },
+      ]
+      const nums = h('div', { className: 'bf-nums', 'data-block': 'overview-today' }, cells.map((c) => {
+        const used = n0(c.n)
+        const max = n0(c.max)
+        const ratio = max ? Math.round((used / max) * 100) : 0
+        /* 类名不能叫 bf-num：那是「步进数字控件」（带边框与灰底），会把整格套成输入框外观 */
+        return h('div', { className: 'bf-tcell', key: c.k, 'data-k': c.k },
+          h('div', { className: 'bf-tcell-v' }, String(used), max ? h('small', null, '/ ' + max) : null),
+          /* 只有「显式 0 = 关掉」的项才写「· 关」；接话没有每日上限，不是关闭，不能这么标 */
+          h('div', { className: 'bf-tcell-l', title: c.title }, c.label + (c.off ? ' · 关' : '')),
+          c.sub ? h('div', { className: 'bf-tcell-l' }, c.sub) : null,
+          h('div', { className: 'bf-bar', role: 'img', 'aria-label': c.label + ' ' + used + (max ? ' / ' + max : '') },
+            h('i', {
+              // 用满（=100%）是正常状态，只有超配才标红
+              className: ratio > 100 ? 'over' : ratio >= 80 ? 'warn' : '',
+              style: { width: Math.min(100, ratio) + '%' },
+            })))
+      }))
+
+      /* ── 最近说的：评论 / 接话 / 动态混排。只在数据变化时算一次（v4 每次渲染都全量展开两遍） ── */
+      const actData = act && act.data
+      const said = React.useMemo(() => saidToday(actData, 4), [actData])
+      const latest = (presence && presence.latest) || quota.latest || null
+      const saidBody = said.length
+        ? h('div', { className: 'bf-said' }, said.map((e, i) => h(SaidRow, {
+            key: String(e.t) + ':' + i, e, invisible: e.type === 'comment' && invisibleRpids.includes(Number(e.rpid)),
+            onClick: e.bvid ? () => onGo && onGo({ tab: 'records', bvid: e.bvid }) : null,
+          })))
+        : account && account.loggedIn === false
+          ? h('div', { className: 'bf-note' }, '登录后才能开始。')
+          : latest
+            ? [h('div', { className: 'bf-note', key: 'a' }, '今天还没说过话。'),
+               /* 「上一次说的」不是今天的事实，必须写清是历史记录，否则紧挨着「今天还没说过话」看着自相矛盾 */
+               h('button', { className: 'bf-said-r', key: 'b', onClick: latest.bvid ? () => onGo && onGo({ tab: 'records', bvid: latest.bvid }) : null, disabled: !latest.bvid },
+                 h('span', { className: 'bf-said-t' }, latest.text),
+                 h('span', { className: 'bf-said-m' }, h(Tag, null, '上一次说的'),
+                   latest.title ? h('span', { className: 'ti' }, latest.title) : null,
+                   latest.t ? h('span', { className: 't' }, hhmm(latest.t) ? hhmm(latest.t) : '') : null))]
+            : h('div', { className: 'bf-note' }, '今天还没说过话。跑一轮后，它说过的话会出现在这里。')
+
+      /* ── 右栏 ① 下一轮 ── */
+      const nextLabel = duty.nextWindowLabel || round.nextWindowLabel || '—'
+      const schedule = duty.scheduleLabel || ''
+      const dormant = !duty.autoDuty && (daysSinceLastRun(round) ?? 0) >= 7 && !running
+      let nextTitle = '—'
+      let nextSub = ''
+      let nextBtn = null
+      if (running) { nextTitle = '本轮结束后'; nextSub = '下一窗口 ' + nextLabel }
+      else if (duty.autoDuty) { nextTitle = nextLabel; nextSub = schedule ? '按排班：' + schedule : '按排班进行' }
+      else {
+        nextSub = (schedule ? '排班已配：' + schedule + '，' : '') + '但总开关关着'
+        // 开启按钮只放一处：≥7 天没跑时提示卡里已经有了，这里不再重复
+        if (!dormant) nextBtn = h(Btn, { small: true, variant: 'ghost', onClick: () => onAlert && onAlert({ act: 'auto-on' }) }, '开启自动值班')
+      }
+
+      /* ── 右栏 ② 近 7 天（服务端算；收赞没有数据源时给说明，不给假 0） ──
+       * ⭐ trend 是「按天发评数」，本身有效；likesAvailable 只决定「收到点赞」这一格说不说。
+       * 旧口径在 available:false 时连趋势都不画，等于丢掉能画的事实；但收赞那一格也不能跟着显示 0。 */
+      const trend = (presence && Array.isArray(presence.trend)) ? presence.trend : []
+      const likesAvail = !!presence && presence.likesAvailable !== false
+      const maxTrend = Math.max(1, ...trend.map((x) => n0(x && x.count)))
+      const spark = h('section', { className: 'bf-scsec' },
+        h('div', { className: 'bf-sch' }, h('span', null, '近 7 天'), h(Sp),
+          trend.length ? h('span', null, '被回复 ' + n0(presence.replies7d) + ' · 发评 ' + n0(presence.comments7d)) : null),
+        !trend.length
+          ? h('div', { className: 'bf-scs' }, (presence && (presence.note || presence.noteText)) || '暂无数据')
+          : null,
+        /* B站没有「收到的赞」接口：这一格永不显示数字，写清原因（否则读者会以为漏了） */
+        !likesAvail
+          ? h('div', { className: 'bf-scs', style: { marginTop: 4 } },
+              (presence && presence.note) || '收到点赞：暂无数据源（B站不提供「收到的赞」通知）')
+          : null,
+        !trend.length
+          ? null
+          : h('div', { className: 'bf-spark', role: 'img', 'aria-label': '近 7 天每天发评' },
+              trend.map((d, i) => h('div', { className: 'bf-spark-col', key: d.date || i, title: (d.date || '') + ' · 发评 ' + n0(d.count) },
+                h('div', { className: 'bf-spark-bars' },
+                  h('div', { className: 'bf-spark-b', style: { height: Math.max(2, Math.round((n0(d.count) / maxTrend) * 44)), opacity: n0(d.count) ? .85 : .2 } })),
+                h('div', { className: 'bf-spark-l' }, String(d.date || '').slice(5)))),
+            maxTrend <= 1 && !trend.some((d) => n0(d.count)) ? h('div', { className: 'bf-scs' }, '近 7 天没有发言') : null))
+
+      /* ── 右栏 ③ 上一轮：上一轮就是今天那一轮时不再重复计数；发言门控从常驻一张卡降为这里一行 ── */
+      const last = round.lastRound || null
+      const endedDay = last && last.endedAt ? dayKeyOf(last.endedAt) : (round.lastRunAt ? dayKeyOf(round.lastRunAt) : '')
+      const reportDay = endedDay || todayKey
+      const c = (last && last.counts) || {}
+      const lastLines = []
+      if (last) {
+        lastLines.push(h('div', { className: 'bf-scs' },
+          (relDayLabel(endedDay) || '—') + ' ' + (hhmm(last.endedAt) || hhmm(last.startedAt) || '—') + ' 那一轮'
+          + (last.durationMs ? ' · 用时 ' + fmtDur(last.durationMs) : '')))
+        if (endedDay !== todayKey) {
+          lastLines.push(h('div', { className: 'bf-scs' },
+            '看 ' + n0(c.views) + ' · 赞 ' + n0(c.likes) + ' · 评 ' + n0(c.comments) + (n0(c.proactive) ? ' · 接话 ' + n0(c.proactive) : '')))
+        }
+      } else {
+        lastLines.push(h('div', { className: 'bf-scs' }, round.lastRunAt ? '上次运行 ' + round.lastRunAt.slice(0, 16).replace('T', ' ') : '还没跑过'))
+      }
+      /* 发言门控（W7-2 口径不变）：数据来自概览信封的 round.speakGate；缺失时给「暂无数据」而不是藏掉。
+       * 纪律：观察档必须写明「观察中 / 不拦」，否则主人会以为已经在强制拦截。 */
+      const gate = speakGateOf(round.speakGate)
+      const gateLine = h('div', { className: 'bf-tools', 'data-block': 'overview-speak-gate',
+        title: running ? '本轮为什么说 / 不说' : '上一轮为什么说 / 不说', style: { marginTop: 6 } },
+        h('span', { className: 'bf-note st' }, '发言门控'),
+        gate
+          ? h(React.Fragment, null,
+              h(SpeakGateTags, { gate }),
+              gate.decision === 'throttle'
+                ? h('span', null, '建议本轮最多 ' + gate.suggestedMaxComments + ' 条'
+                  + (gate.mode === 'enforce' ? '（本轮评论上限压到 ' + gate.suggestedMaxComments + ' 条）'
+                    : gate.mode === 'observe' ? '（观察中，不强制）' : ''))
+                : null,
+              gate.decision === 'forced' ? h('span', null, '被回复 / 被 @ 直接放行，仍占配额') : null,
+              gate.featText ? h('span', { className: 'bf-note' }, '· ' + gate.featText) : null,
+              gate.modeKnown === false ? h('span', { className: 'bf-note' }, '· mode 字段缺失或无法识别，按观察档显示（不谎称在强制拦截）') : null)
+          : h('span', { className: 'bf-note' }, '暂无数据（这一轮没跑过带门控的值班，或门控已关闭）'))
+
+      /* ── 右栏 ④ 人设一句话 ── */
+      const p = (persona && persona.data) || {}
+      const pact = p.active || {}
+      const ph = p.health || {}
+      const preset = (p.presets || []).find((x) => x.id === pact.presetId) || null
+      // 生效的是用户自己编辑的卡（active.mode='file'，没有 presetId）时，preset 查不到，但 p.card 里有真实卡名
+      const cardName = preset?.name || (p.card && p.card.name) || ''
+      const cardVer = preset?.version || (p.card && p.card.version) || ''
+      const l0checks = ((ph.l0 || {}).checks) || []
+      const personaLoaded = !!persona && !!persona.data
+      const personaBlock = h('section', { className: 'bf-scsec' },
+        h('div', { className: 'bf-sch' }, h('span', null, '人设'), h(Sp),
+          h(Btn, { small: true, variant: 'ghost', onClick: () => onGo && onGo({ tab: 'config', section: 'persona' }) }, '调整')),
+        h('div', { className: 'bf-scv' }, personaLoaded ? (cardName ? cardName + (cardVer ? ' @' + cardVer : '') : (ph.mode === 'legacy' ? '旧格式人设' : '未加载')) : '正在连接…'),
+        personaLoaded && cardName
+          ? h('div', { className: 'bf-scs' },
+              (ph.mode === 'legacy' ? 'legacy 直通' : '卡生效') + (l0checks.length ? ' · L0 ' + l0checks.filter((x) => x.level === 'pass').length + '/' + l0checks.length : ''))
+          : null)
+
+      return h('div', { className: 'bf-pagemain' },
+        running ? h(RunBar, { live, round, quota, liveOpen, onToggleLive }) : null,
+        running && liveOpen ? h(LivePanel, { live, round }) : null,
+        line, alertList,
+        h('div', { className: 'bf-wb' },
+          h('div', { className: 'bf-secs' },
+            h('section', null,
+              h('div', { className: 'bf-sech' }, h('span', { className: 'bf-sech-t' }, '今天'),
+                h('span', { className: 'bf-note' }, todayKey.slice(5) + ' 周' + WEEKDAY_CN[now.getDay()])),
+              h(Card, null, nums)),
+            h('section', null,
+              h('div', { className: 'bf-sech' }, h('span', { className: 'bf-sech-t' }, '最近说的'), h(Sp),
+                h(Btn, { small: true, variant: 'ghost', onClick: () => onGo && onGo({ tab: 'records' }) }, '全部记录')),
+              saidBody)),
+          h('aside', { className: 'bf-sidecard', 'aria-label': '接下来与最近' },
+            h('section', { className: 'bf-scsec' },
+              h('div', { className: 'bf-sch' }, '下一轮', nextBtn ? h(Sp) : null, nextBtn),
+              h('div', { className: 'bf-scv' }, nextTitle),
+              nextSub ? h('div', { className: 'bf-scs' }, nextSub) : null),
+            spark,
+            h('section', { className: 'bf-scsec' },
+              h('div', { className: 'bf-sch' }, '上一轮', h(Sp),
+                h('button', { className: 'bf-link', onClick: () => onAlert && onAlert({ act: 'goto-report', day: reportDay }) }, '本轮报告')),
+              lastLines,
+              gateLine),
+            personaBlock)))
     }
 
-    /* ═══════════════════════ §9 页面壳（5 页签） ═══════════════════════ */
+    /* ═══════════════════════ §9 页面壳（3 页签，v5） ═══════════════════════ */
+
+    /** 吸顶栏：页签 + 运行状态 + 账号 + 唯一主操作。v4 的页头（标题 + 介绍 + 工具条，约占 110px）取消。 */
+    function ConsoleHeader({ tab, onTab, rt, live, onLogin, onRun, onStop }) {
+      const data = (rt && rt.data) || {}
+      const hasData = !!(rt && rt.data && Object.keys(rt.data).length > 0)
+      const running = !!(data.round && data.round.running) || !!(live && live.data && live.data.running)
+      const account = data.account || null
+      const loggedIn = !!account && account.loggedIn !== false
+      const blockers = runBlockers(data, hasData)
+      const canRun = !blockers.length
+      return h('header', { className: 'bf-hd' },
+        h('h1', { className: 'bf-sr' }, 'B站分身 · ' + (PAGE_TITLE[tab] || '')),
+        h('nav', { className: 'bf-tabs', role: 'tablist', 'aria-label': '控制台页面' },
+          TABS.map(([k, label]) => h('button', {
+            key: k, role: 'tab', 'aria-selected': String(tab === k), id: 'bf-tab-' + k,
+            'aria-controls': 'bf-panel-' + k, title: PAGE_INTRO[k], onClick: () => onTab(k),
+          }, label))),
+        h('div', { className: 'bf-hdr' },
+          h('span', { className: 'bf-hdst', role: 'status' },
+            !hasData
+              ? '正在连接…'
+              : running
+                ? [h('i', { className: 'bf-dot ok', 'aria-hidden': 'true', key: 'd' }), '运行中']
+                : (data.duty || {}).autoDuty
+                  ? '自动值班开'
+                  : [h('i', { className: 'bf-dot', 'aria-hidden': 'true', key: 'd' }), '自动值班已关']),
+          h(Freshness, { seenAt: rt && rt.seenAt, mode: (rt && rt.mode) || 'poll', error: (rt && rt.error) || '', hasData }),
+          h('span', { className: 'bf-vr', 'aria-hidden': 'true' }),
+          h(IconBtn, { label: '刷新', onClick: () => rt && rt.refresh() }, h(Icon, { name: 'refresh' })),
+          !hasData
+            ? null
+            : loggedIn
+              ? h(AccountChip, { account, onLogin })
+              : h(Btn, { small: true, onClick: onLogin }, h(Icon, { name: 'qr' }), T.login),
+          running
+            ? h(Btn, { variant: 'danger', onClick: onStop }, h(Icon, { name: 'stop' }), T.stop)
+            : h(Btn, {
+                variant: 'primary', onClick: onRun, disabled: !canRun,
+                title: canRun ? '按当前配置跑一轮值班' : '暂不可用：' + blockers.join('、'),
+                'aria-disabled': !canRun,
+              }, h(Icon, { name: 'play' }), T.run)))
+    }
+
+    /** 配置页：左侧 5 组常驻，点哪组只看哪组 */
+    function ConfigPage({ ov, initial, section, onSection, persona, initialPersonaTab, initialPersonaPage }) {
+      const cur = CFG_ALIAS[section] || section
+      return h('div', { className: 'bf-cfg' },
+        h('nav', { className: 'bf-cfgnav', 'aria-label': '配置分组' },
+          CFG_SECTIONS.map(([k, label]) => h('button', {
+            key: k, 'aria-current': String(cur === k), onClick: () => onSection(k),
+          }, label)),
+          h('div', { className: 'bf-cfgtip' }, '改了要保存才生效；保存只写覆盖层，不动你的配置文件。')),
+        h('div', { className: 'bf-config', style: { gap: 0 } },
+          h(ConfigPane, { ov, initial, section: cur, persona, initialPersonaTab, initialPersonaPage })))
+    }
 
     function ConsolePage(props) {
-      const initTab = props?.initialTab || 'overview'
-      const [tab, setTab] = React.useState(TAB_ALIAS[initTab] || initTab)
-      const [activityView, setActivityView] = React.useState(
-        initTab === 'seen' ? 'seen' : (props?.initialView || 'life'),
-      )
+      const p = props || {}
+      const init = p.initialData || null
+      const TAB_IDS = TABS.map(([k]) => k)
+      const initTab = TAB_ALIAS[p.initialTab] || p.initialTab || 'today'
+      const [tab, setTabRaw] = React.useState(TAB_IDS.includes(initTab) ? initTab : 'today')
+      const [recView, setRecView] = React.useState(p.initialTab === 'reports' || p.initialView === 'reports' ? 'reports' : 'feed')
+      /* 记录页的筛选 / 搜索 / 展开状态放在这里：切走再切回来不丢（v4 切页签即卸载，展开态全丢） */
+      const [recUi, setRecUi] = React.useState(null)
+      /* 深链目标：提示卡「看是哪条 / 查看回复」→ 记录页拉开对应轮与视频 */
+      const [recTarget, setRecTarget] = React.useState(p.initialView === 'seen' ? { filter: 'view' } : null)
+      const [recKey, setRecKey] = React.useState(0)
+      const [reportDay, setReportDay] = React.useState(null)
+      const [cfgSection, setCfgSection] = React.useState(() => {
+        if (p.initialTab === 'persona' || p.initialPersonaTab) return 'persona'
+        const s = CFG_ALIAS[p.initialSub] || p.initialSub
+        return CFG_SECTIONS.some(([k]) => k === s) ? s : 'rhythm'
+      })
+      const [liveOpen, setLiveOpen] = React.useState(true)
       const [loginOpen, setLoginOpen] = React.useState(false)
-      const init = props?.initialData || null
+      /* 动作回执：/run、/stop、/duty 这类「点一下就该有反应」的操作，失败必须说话 */
+      const [notice, setNotice] = React.useState(null)
+      const noticeTimer = React.useRef(null)
+      const showNotice = React.useCallback((tone, text) => {
+        setNotice({ tone, text })
+        if (noticeTimer.current) clearTimeout(noticeTimer.current)
+        noticeTimer.current = setTimeout(() => setNotice(null), 8000)
+      }, [])
+      React.useEffect(() => () => { if (noticeTimer.current) clearTimeout(noticeTimer.current) }, [])
+
+      /* 每个页签记住自己的滚动位置 */
+      const rootRef = React.useRef(null)
+      const scrollMemo = React.useRef({})
+      React.useEffect(() => {
+        const el = rootRef.current
+        if (el) el.scrollTop = scrollMemo.current[tab] || 0
+      }, [tab])
+      const leave = (next, reset) => {
+        if (rootRef.current) scrollMemo.current[tab] = rootRef.current.scrollTop
+        if (reset) scrollMemo.current[next] = 0
+      }
+      const setTab = (next) => { if (next === tab) return; leave(next, false); setTabRaw(next) }
 
       /* 实时信封：概览 + 账号 + 运行态（唯一数据源） */
       const rt = useRealtime(init?.ov)
       const data = rt.data || null
       const running = !!(data && data.round && data.round.running)
-      /* 活动流：不在信封契约里，按页签门控轮询 */
-      const actHook = useActivity(running, tab === 'overview' || tab === 'activity')
+      /* 活动流：今日页（最近说的）15s 慢轮询；记录页在运行中才 3s */
+      const actHook = useActivity(running && tab === 'records', tab === 'today' || tab === 'records')
       const act = actHook.data ? actHook : (init?.act ? { ...actHook, data: init.act } : actHook)
-      const personaHook = usePersona(tab === 'overview' || tab === 'persona')
+      const personaHook = usePersona(tab === 'today' || tab === 'config')
       const persona = personaHook.data ? personaHook : (init?.persona ? { ...personaHook, data: init.persona } : personaHook)
-      /* 事件流：只在概览页（运行详情）需要 */
-      const liveHook = useLive(tab === 'overview')
-      const live = props?.live || liveHook
+      /* 事件流：只在今日页需要 */
+      const liveHook = useLive(tab === 'today')
+      const live = p.live || liveHook
 
       const onToggle = React.useCallback(async (v) => {
-        try { await apiPost('/duty', { autoDuty: v }) } catch { /* 失败靠刷新反映 */ }
+        try {
+          const r = await apiPost('/duty', { autoDuty: v })
+          if (r && r.ok === false) showNotice('error', '自动值班开关没保存成功：' + (r.error || '未知错误'))
+          else showNotice('ok', v ? '已开启自动值班：从下一个排班点开始' : '已关闭自动值班')
+        } catch (e) {
+          showNotice('error', '自动值班开关没保存成功：' + String(e?.message ?? e))
+        }
         rt.refresh()
-      }, [rt.refresh])
+      }, [rt.refresh, showNotice])
       const onRun = React.useCallback(async () => {
         let r = null
-        try { r = await apiPost('/run') } catch { /* 失败靠刷新反映 */ }
+        try {
+          r = await apiPost('/run')
+        } catch (e) {
+          showNotice('error', '启动失败：' + String(e?.message ?? e))
+          rt.refresh()
+          return
+        }
+        /* runDuty 的失败是「HTTP 200 + started:false + error」：
+           找不到 CLI / 上一轮没结束 / overlay 写不出，全走这条，不提示就等于没反应。 */
+        if (r && r.started === false && r.error) {
+          showNotice('error', '这一轮没跑起来：' + r.error)
+          rt.refresh()
+          return
+        }
+        if (r && r.ok === false) {
+          showNotice('error', '启动失败：' + (r.error || '未知错误'))
+          rt.refresh()
+          return
+        }
         rt.refresh()
         liveHook.refresh()
-        if (r?.started || r?.ok) setTab('overview')
-      }, [rt.refresh, liveHook.refresh])
+        if (r?.started || r?.ok) { setLiveOpen(true); setTab('today') }
+      }, [rt.refresh, liveHook.refresh, showNotice, tab])
       const onStop = React.useCallback(async () => {
-        if (typeof window !== 'undefined' && window.confirm
-          && !window.confirm('中止本轮值班？子进程会被杀掉，本轮不会留下完整报告。')) return
-        try { await apiPost('/stop') } catch { /* 忽略 */ }
+        if (!await askConfirm({ title: '中止本轮值班？', text: '子进程会被杀掉，本轮不会留下完整报告。', confirmText: '中止', danger: true })) return
+        try {
+          const r = await apiPost('/stop')
+          if (r && r.ok === false) showNotice('error', '中止失败：' + (r.error || '未知错误'))
+          else showNotice('ok', '已中止本轮')
+        } catch (e) {
+          showNotice('error', '中止失败：' + String(e?.message ?? e))
+        }
         rt.refresh()
         liveHook.refresh()
-      }, [rt.refresh, liveHook.refresh])
+      }, [rt.refresh, liveHook.refresh, showNotice])
+      const onAckShadowban = React.useCallback(async () => {
+        try {
+          const r = await apiPost('/shadowban/ack')
+          if (r && r.ok === false) showNotice('error', '恢复失败：' + (r.error || '未知错误'))
+          else showNotice('ok', '已确认：自动值班恢复，之后再有不可见记录会重新计数')
+        } catch (e) {
+          showNotice('error', '恢复失败：' + String(e?.message ?? e))
+        }
+        rt.refresh()
+      }, [rt.refresh, showNotice])
       const onLogin = React.useCallback(() => { window.dispatchEvent(new CustomEvent('bf-login')) }, [])
       React.useEffect(() => {
         const open = () => setLoginOpen(true)
@@ -3926,51 +4316,86 @@ window.__ModuleLoader__.load({
         rt.refresh(); personaHook.refresh()
       }, [rt.refresh, personaHook.refresh])
 
-      const onGo = React.useCallback((k) => {
-        if (k === 'activity') { setActivityView('life'); setTab('activity'); return }
-        if (k === 'seen') { setActivityView('seen'); setTab('activity'); return }
-        setTab(k)
-      }, [])
+      /** 站内跳转：{ tab, section?, bvid? }。带 bvid = 深链到记录里的那条视频 */
+      const go = React.useCallback((dst) => {
+        const d = dst || {}
+        const next = TAB_ALIAS[d.tab] || d.tab || 'today'
+        if (next === 'config' && d.section) setCfgSection(d.section)
+        if (next === 'records' && d.bvid) {
+          setRecView('feed'); setRecUi(null); setRecTarget({ bvid: d.bvid }); setRecKey((k) => k + 1)
+        }
+        if (next === tab) { scrollMemo.current[tab] = 0; if (rootRef.current) rootRef.current.scrollTop = 0 }
+        else { leave(next, true); setTabRaw(next) }
+      }, [tab])
+      /** 提示卡的按钮：把人直接带到能处理的地方 */
+      const onAlert = React.useCallback((a) => {
+        const link = (t) => {
+          setRecView('feed'); setRecUi(null); setRecTarget(t); setRecKey((k) => k + 1)
+          if (tab === 'records') { scrollMemo.current.records = 0; if (rootRef.current) rootRef.current.scrollTop = 0 }
+          else { leave('records', true); setTabRaw('records') }
+        }
+        const report = (day) => {
+          if (day) setReportDay(day)
+          setRecView('reports')
+          if (tab === 'records') { scrollMemo.current.records = 0; if (rootRef.current) rootRef.current.scrollTop = 0 }
+          else { leave('records', true); setTabRaw('records') }
+        }
+        switch (a && a.act) {
+          case 'login': onLogin(); return
+          case 'ack-shadowban': onAckShadowban(); return
+          case 'auto-on': onToggle(true); return
+          case 'goto-env': setCfgSection('env'); go({ tab: 'config', section: 'env' }); return
+          case 'goto-pending': link({ filter: 'reply-in' }); return
+          case 'goto-invisible': link({ filter: 'comment', bvid: a.bvid }); return
+          case 'goto-last-report': case 'goto-report': report(a.day || dayKeyOf()); return
+          default: return
+        }
+      }, [tab, go, onLogin, onAckShadowban, onToggle])
 
-      /** 活动页的视图切换/刷新：'refresh' 是工具栏刷新按钮的特殊值 */
-      const onActView = React.useCallback((v) => {
-        if (v === 'refresh') { actHook.refresh(); return }
-        setActivityView(v)
-      }, [actHook.refresh])
+      const sb = data && data.shadowban && typeof data.shadowban === 'object' ? data.shadowban : null
+      const invisible = sb && Array.isArray(sb.items) ? sb.items : null
 
-      const body = tab === 'overview'
-        ? h(OverviewPage, { rt, act, persona, live, onRun, onStop, onLogin, onGo })
-        : tab === 'activity'
-          ? h(ActivityPage, {
-              data: act.data, view: activityView, onView: onActView,
-              initial: init, onRun, onLogin, fetchError: actHook.error,
-            })
-          : tab === 'reports'
-            ? h(ReportsPage, { initial: init?.reports })
-            : tab === 'persona'
-              ? h(PersonaPage, {
-                  persona, initial: init?.personaPage || props?.persona,
-                  initialTab: props?.initialPersonaTab,
-                  ov: data,
-                })
-              : h(SettingsPage, { ov: { data }, initial: init?.config, initialSub: props?.initialSub })
+      let body = null
+      if (tab === 'today') {
+        body = h(TodayPage, {
+          rt, act, persona, live, onLogin, onGo: go, onAlert, liveOpen,
+          onToggleLive: () => setLiveOpen((v) => !v),
+        })
+      } else if (tab === 'records') {
+        body = h(RecordsPage, {
+          key: 'rec-' + recKey,
+          data: act.data, view: recView,
+          onView: (v) => { if (v === 'refresh') { actHook.refresh(); return } setRecView(v) },
+          initial: init && init.reports ? { reports: init.reports } : null,
+          target: recTarget, ui: recUi, onUi: setRecUi, invisible,
+          fetchError: actHook.error, reportDay, onReportDay: setReportDay,
+        })
+      } else if (tab === 'config') {
+        body = h(ConfigPage, {
+          ov: { data }, initial: init?.config, section: cfgSection, onSection: setCfgSection,
+          persona, initialPersonaTab: p.initialPersonaTab,
+          initialPersonaPage: init?.personaPage || p?.persona || null,
+        })
+      }
 
-      return h('div', { className: 'bf-console bf-root', 'data-tab': tab },
-        h('div', { className: 'bf-page' },
-          h('div', { className: 'bf-pagemain' },
-            h('div', { className: 'bf-tabs', role: 'tablist', 'aria-label': '控制台页面' },
-              TABS.map(([k, label]) => h('button', {
-                key: k, role: 'tab', 'aria-selected': String(tab === k), id: 'bf-tab-' + k,
-                'aria-controls': 'bf-panel-' + k, onClick: () => setTab(k),
-              }, label)),
-            ),
-            h('section', {
-              role: 'tabpanel', id: 'bf-panel-' + tab, 'aria-labelledby': 'bf-tab-' + tab,
-              style: { display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 },
-            }, body),
-          ),
+      return h('div', { className: 'bf-console bf-root', 'data-tab': tab, ref: rootRef },
+        h('div', { className: 'bf-page bf-page-v5' },
+          h(ConsoleHeader, { tab, onTab: setTab, rt, live, onLogin, onRun, onStop }),
+          notice ? h('div', {
+            className: 'bf-banner ' + (notice.tone === 'ok' ? 'ok' : 'error'), role: 'status', 'aria-live': 'polite',
+            style: { marginTop: 12 },
+          },
+            h('span', { style: { minWidth: 0, overflowWrap: 'anywhere' } }, notice.text),
+            h(Sp),
+            h(Btn, { small: true, variant: 'ghost', onClick: () => setNotice(null) }, '知道了'),
+          ) : null,
+          h('section', {
+            role: 'tabpanel', id: 'bf-panel-' + tab, 'aria-labelledby': 'bf-tab-' + tab,
+            style: { display: 'flex', flexDirection: 'column', minWidth: 0 },
+          }, body),
         ),
         loginOpen ? h(LoginModal, { onClose: () => setLoginOpen(false), onLoggedIn }) : null,
+        h(ConfirmHost),
       )
     }
 
