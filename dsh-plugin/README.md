@@ -1,6 +1,6 @@
 # dsh-bili-fenshen ｜ B站分身
 
-DSH 插件：把本仓库的 [bilibili-mcp](../README.md)（29 个工具）挂载给 DeepSeek Harness 的 Agent，并让它按**值班章程**自动运营一个B站小号——看视频、读字幕、点赞、评论、跟进被回复、发动态，全部先发后报、可配置配额。
+DSH 插件：把本仓库的 [bilibili-mcp](../README.md)（35 个工具）挂载给 DeepSeek Harness 的 Agent，并让它按**值班章程**自动运营一个B站小号——看视频、读字幕、点赞、评论、跟进被回复、发动态，全部先发后报、可配置配额。
 
 ## 组成
 
@@ -9,7 +9,7 @@ DSH 插件：把本仓库的 [bilibili-mcp](../README.md)（29 个工具）挂�
 | `cordis.patch.yml` | bundle 挂载声明：原生 MCP connection（stdio → 项目 venv 的 `mcp_server.py`）+ Host 插件行 |
 | `index.js` | Host 半部：值班调度（手动 + 排班：谷时窗口 / 固定间隔 / 指定时间）、dsh CLI 探测、headless 值班轮（overlay 动态生成）、轮次生命周期（`round-end`/报告兜底回填/中止/心跳自愈）、回复通知轮询、配额账本、`/api/bili-fenshen/*` 路由、JS 侧扫码登录 |
 | `lib/*.js` | 纯逻辑模块（`node --test` 覆盖）：账本 JSONL、报告兜底解析、活动聚合、配置覆盖层、值班排班（`schedule.js`：谷时窗口/固定间隔/指定时间）、回复通知映射、账号拉取、路由工厂、一键诊断（`diagnose.js`）、实时运行流（`live.js`） |
-| `client.js` | Client 半部：左侧栏「B站分身」控制台 —— DSH 原生风格 **5 页**（概览 / 活动 / 日报 / 人设 / 设置）；运行详情并入概览、判重表并入活动、人设置 3 子页签、设置 3 组；设置页另含「安装自检」入口 |
+| `client.js` | Client 半部：左侧栏「B站分身」控制台 —— DSH 原生风格 **3 页**（今日 / 记录 / 配置）；实时运行条与事件流并入今日、记录含动态/报告两视图、配置左侧 5 组并含人设与运行环境；设置页另含「安装自检」入口 |
 | `prompts/duty.md` | 值班章程：内容判据、评论/点赞/动态纪律、提示注入防御红线、`### BV号` 报告契约、账本记账契约 |
 | `test/*.test.js` | `npm test`（`node --test`）纯函数单测 |
 | `templates/` | DSH 官方模板拷贝（decoration / mcp），仅作开发参考 |
@@ -27,7 +27,7 @@ DSH 插件：把本仓库的 [bilibili-mcp](../README.md)（29 个工具）挂�
 
 安装后 Agent 自动获得两层能力：
 
-- **全量 MCP 工具**（`mcp__bili-fenshen__bili_*`，32 个）：任何 DSH 会话里都能直接用（搜索/字幕/评论/关注列表/点赞/动态/登录…）
+- **全量 MCP 工具**（`mcp__bili-fenshen__bili_*`，35 个）：任何 DSH 会话里都能直接用（搜索/字幕/评论/关注列表/点赞/动态/登录…）
 - **值班轮专用（宿主侧）**：`bili_feed`（一次拿到常看 UP 主的最新投稿，已按账本标好看过/没看过）、
   `bili_ledger_append`（一次写多条账本事件，宿主补 t/round、校验、去重）、`bili_report_append`（追加本轮报告并校验 round id）
 - **宿主工具**：`bili_fenshen_status`（状态与配额）、`bili_fenshen_run`（立即值班一轮）、`bili_fenshen_diagnose`（一键诊断，返回逐项 pass/warn/fail 与修复建议）
@@ -37,7 +37,7 @@ DSH 插件：把本仓库的 [bilibili-mcp](../README.md)（29 个工具）挂�
 1. 到点（或手动触发）→ Host 生成一次性 overlay → `dsh --profile headless --patch overlay "值班提示词"` 拉起独立会话
 2. 那一轮只见白名单工具（`BILI_MCP_TOOLS`，默认值班所需的最小集），看不到上传/私信等高权限工具
 3. Agent 按章程：拉内容源（**优先 `bili_feed` 一次拉齐常看 UP 主的最新投稿并已按账本过滤「看过」→ 关键词搜索 → 热门榜兜底**，命中「不看清单」直接跳过）→ 判重 → 读字幕原文 → 决定动作（受配额与禁令开关约束）→ `bili_ledger_append` 记账 + `bili_report_append` 写报告
-4. 结束 90 秒后宿主复核调度（对抗压审：接口回执成功 ≠ 公开可见）
+4. 发后复核（对抗压审：接口回执成功 ≠ 公开可见）——**已闭环（2026-12-03，旁路复核）**：`bili_reply` 发出时自记账 `verify-pending.jsonl`；**下一轮第 0 步 `bili_received_replies` 入口自动核对**过了 10 分钟宽限窗的评论（每次最多 5 条），结果直接写进账本（`type:'verify'`），模型不需要做任何事。控制台概览显示「复核 可见/已核」；**当天 ≥2 条被核为不可见 ⇒ 自动值班熔断**，直到主人在概览点「我已确认，恢复值班」（只拦自动值班，手动跑一轮不受影响）。`bili_verify_recent_comments` 保留给账号主人手动排查。
 
 ## 控制台
 
