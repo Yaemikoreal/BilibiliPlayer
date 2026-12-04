@@ -302,7 +302,8 @@ test('client.js：同一 GET key 30s 内不重复打请求，页面隐藏时暂�
   vm.createContext(sandbox)
   vm.runInContext(code, sandbox)
   assert.ok(def && typeof def.factory === 'function', 'client.js 未注册')
-  const plugin = def.factory(() => ({}))          // 只取 __bfTest，不需要真 React
+  // 只取 __bfTest，不需要真 React；但模块加载期会执行 React.memo(…)，空桩会 TypeError
+  const plugin = def.factory(() => ({ memo: (fn) => fn, forwardRef: (fn) => fn, createElement: () => null }))
   const t = plugin.__bfTest
   assert.ok(t && typeof t.cachedGet === 'function', 'client.js 没暴露 __bfTest.cachedGet')
 

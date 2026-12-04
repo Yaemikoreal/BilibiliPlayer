@@ -77,6 +77,26 @@ test('POST /duty 切换开关', async () => {
   assert.equal(r.json.autoDuty, true)
 })
 
+test('POST /shadowban/ack：恢复值班只记确认时刻；GET 不接受；依赖缺失时 503', async () => {
+  const acks = []
+  const hub = createOverviewHub({ compute: () => ({ duty: {} }) })
+  const h = createApiHandler(deps({
+    ackShadowban: () => { acks.push(1); return { ackAt: '2026-12-03T01:00:00.000Z' } },
+    overviewHub: hub,
+  }))
+  const r = await call(h, 'POST', '/api/bili-fenshen/shadowban/ack', {})
+  assert.equal(r.status, 200)
+  assert.equal(r.json.ok, true)
+  assert.equal(r.json.ackAt, '2026-12-03T01:00:00.000Z')
+  assert.equal(acks.length, 1)
+  const r2 = await call(h, 'GET', '/api/bili-fenshen/shadowban/ack')
+  assert.equal(r2.status, 404, '写操作不接受 GET')
+  // 没接依赖的老宿主：503，不是静默 200
+  const r3 = await call(createApiHandler(deps()), 'POST', '/api/bili-fenshen/shadowban/ack', {})
+  assert.equal(r3.status, 503)
+  hub.close()
+})
+
 /* ───────── 自动值班排班：POST /duty 接受排班字段，非法值 400（不静默回落） ───────── */
 
 test('POST /duty 排班字段：透传 setDuty，时间/星期去重排序后落盘', async () => {
