@@ -158,22 +158,38 @@ const PERSONA_PAGE = {
   },
 }
 
+/* 概览的三个「异常/休眠」态（2026-12-03）：压审熔断 / 休眠（自动值班关 + 很久没跑）/ 未就绪。
+   只在 fixture 上叠字段，口径与 client.render-smoke.mjs 的同名断言一致。 */
+const daysAgoIso = (d) => new Date(Date.now() - d * 86400_000).toISOString()
+function daysAgo(d) { return daysAgoIso(d) }
+const OV_BASE = FIX['/api/bili-fenshen/overview']
+const withOv = (ov) => ({ ...DATA, ov: { ...OV_BASE, ...ov } })
+const TRIPPED = withOv({
+  shadowban: { checked: 5, visible: 3, invisible: 2, todayInvisible: 2, tripped: true, lastAt: daysAgoIso(0.02), ackAt: '',
+    items: [{ bvid: 'BV1xx411c7mD', rpid: 318480352401, t: daysAgoIso(0.05), detail: 'cursor 翻 4 页未命中（共约 55 条内）' }] },
+})
+const DORMANT = withOv({
+  duty: { ...OV_BASE.duty, autoDuty: false, scheduleLabel: '间隔 60 分钟', nextWindowLabel: '—' },
+  round: { ...OV_BASE.round, running: false, lastRunAt: daysAgoIso(30) },
+})
+const UNREADY = withOv({ health: { ...OV_BASE.health, cli: '' } })
+
+/* v5：3 页签（今日 / 记录 / 配置），页 = { initialTab, initialView|initialSub, initialData }。
+   旧 id（overview / activity / persona / settings）已被 TAB_ALIAS 兼容，但截图按新结构出图。 */
 const PAGES = {
-  overview: { label: '概览', props: { initialTab: 'overview', initialData: DATA } },
-  'overview-running': {
-    label: '概览（运行中）',
-    props: { initialTab: 'overview', live: RUNNING_LIVE, initialData: DATA },
+  today: { label: '今日', props: { initialTab: 'today', initialData: DATA } },
+  'today-running': {
+    label: '今日（运行中）',
+    props: { initialTab: 'today', live: RUNNING_LIVE, initialData: DATA },
   },
-  activity: { label: '活动 · 生命周期', props: { initialTab: 'activity', initialView: 'life', initialData: DATA } },
-  'activity-timeline': { label: '活动 · 时间线', props: { initialTab: 'activity', initialView: 'timeline', initialData: DATA } },
-  'activity-seen': {
-    label: '活动 · 判重表',
-    props: { initialTab: 'activity', initialView: 'seen', initialData: { ...DATA, seen: FIX['/api/bili-fenshen/seen'] } },
-  },
-  reports: {
-    label: '日报',
+  'today-tripped': { label: '今日（压审熔断）', props: { initialTab: 'today', initialData: TRIPPED } },
+  'today-dormant': { label: '今日（休眠：自动值班关 + 30 天没跑）', props: { initialTab: 'today', initialData: DORMANT } },
+  'today-unready': { label: '今日（未就绪：找不到 CLI）', props: { initialTab: 'today', initialData: UNREADY } },
+  records: { label: '记录 · 动态', props: { initialTab: 'records', initialView: 'feed', initialData: DATA } },
+  'records-reports': {
+    label: '记录 · 报告',
     props: {
-      initialTab: 'reports',
+      initialTab: 'records', initialView: 'reports',
       initialData: {
         ...DATA,
         reports: {
@@ -184,11 +200,12 @@ const PAGES = {
       },
     },
   },
-  persona: { label: '人设 · 人设卡', props: { initialTab: 'persona', initialData: PERSONA_PAGE } },
-  'persona-materials': {
-    label: '人设 · 素材库',
+  'cfg-persona': { label: '配置 · 人设卡', props: { initialTab: 'config', initialSub: 'persona', initialData: PERSONA_PAGE } },
+  'cfg-persona-materials': {
+    label: '配置 · 人设素材库',
     props: {
-      initialTab: 'persona',
+      initialTab: 'config',
+      initialSub: 'persona',
       initialPersonaTab: 'bank',
       initialData: {
         ...PERSONA_PAGE,
@@ -201,14 +218,14 @@ const PAGES = {
       },
     },
   },
-  settings: { label: '设置 · 节奏与配额', props: { initialTab: 'settings', initialData: DATA } },
-  'settings-content': {
-    label: '设置 · 内容与禁令',
-    props: { initialTab: 'settings', initialSub: 'content', initialData: DATA },
+  'cfg-rhythm': { label: '配置 · 值班节奏', props: { initialTab: 'config', initialSub: 'rhythm', initialData: DATA } },
+  'cfg-content': {
+    label: '配置 · 内容与禁令',
+    props: { initialTab: 'config', initialSub: 'content', initialData: DATA },
   },
-  'settings-env': {
-    label: '设置 · 运行环境',
-    props: { initialTab: 'settings', initialSub: 'env', initialData: DATA },
+  'cfg-env': {
+    label: '配置 · 模型与环境',
+    props: { initialTab: 'config', initialSub: 'env', initialData: DATA },
   },
   'settings-entry': { label: '设置页入口（settings.section）', entry: true },
 }
