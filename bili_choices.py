@@ -91,7 +91,8 @@ def read_state(path):
 
 
 def compile_tree(aid, titles, routes, direct, media, cids):
-    # Native editor format described by phigrey/bilibili-storytree.
+    # B 站编辑器的私有 JSON 格式没有版本兼容保证（参考 phigrey/bilibili-storytree）。
+    # 编辑器升级后若剧情树提交或回放异常，先核对 editorVersion、节点和连线字段。
     # Each editor video node has one parent. Additional incoming edges use goto nodes.
     nodes, links, playback = {}, {}, {}
     def add_node(number, kind, data, root=False):
