@@ -1051,12 +1051,43 @@ async def bili_reply(bvid: str, text: str, rpid: int = 0, root: int = 0, venue: 
 
 # ───────── 发后复核（PLAN-2026-10-30 Task 3.2 方案 B；实验依据 docs/analysis/2026-10-30-post-reply-verification-probe.md）─────────
 # 数据层自记账：bili_reply 发出时写 verify-pending.jsonl（7 天 TTL）；
-# bili_verify_recent_comments 登录态出网核对（根评论走 reply/main cursor 翻页、楼中楼走 reply/reply）。
+# 登录态出网核对（根评论走 reply/main cursor 翻页、楼中楼走 reply/reply）。
 # 实测结论：游客态探测 100% 误报（未登录只回 ~3 条），已否决；复核必须登录态 + 审核宽限窗。
+#
+# 2026-12-03 方案 D（旁路复核）：核对不再依赖值班 Agent 自觉调工具 —— bili_received_replies（章程第 0 步，
+# 每轮必调）入口顺带核对待核条目，核对结果由本进程直接写进账本（type='verify'），宿主 / 控制台只读账本。
+# 零工具位、零模型回合；出网只在真有「过宽限窗」的待核条目时发生，每次最多 _VERIFY_SIDE_LIMIT 条。
 
 _VERIFY_PENDING_TTL_DAYS = 7
 _VERIFY_GRACE_MIN_DEFAULT = 10          # 审核宽限窗：发出后 N 分钟内查不到 ≠ 被压审
 _VERIFY_CURSOR_PAGES_MAX = 4            # reply/main cursor 翻页上限（自己的新评论按时间序必在前面）
+_VERIFY_SIDE_LIMIT = 5                  # 旁路复核单次最多核对条数
+_VERIFY_SIDE_GAP_SEC = 600              # 旁路复核最小间隔：同一轮里多次调用也只核一次
+_LEDGER_FILE_NAME = "ledger.jsonl"
+_verify_side_last_ts = 0.0
+
+
+def _verify_entry_ts(entry: dict):
+    """待核记录的时间戳（秒）；解析不了返回 None。"""
+    try:
+        return datetime.fromisoformat(str(entry.get("t") or "").replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return None
+
+
+def _sync_verify_prune(remove_keys: set) -> list:
+    """从 verify-pending.jsonl 里移除已核完的条目（键 = (bvid, rpid)），返回剩余条目。同步函数，调用方放 to_thread。"""
+    path = _verify_pending_file()
+    keep: list = []
+    for entry in _verify_pending_read():
+        key = (str(entry.get("bvid") or ""), str(entry.get("rpid") or ""))
+        if key in remove_keys:
+            continue
+        keep.append(json.dumps(entry, ensure_ascii=False, separators=(",", ":")))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(keep) + ("\n" if keep else ""))
+    return keep
 
 
 def _verify_pending_file() -> Path:
@@ -1155,37 +1186,33 @@ async def _probe_reply_visible(sess: aiohttp.ClientSession, cred_headers: dict, 
         return {"verdict": "probe-error", "detail": f"{type(e).__name__}: {e}"}
 
 
-@_gated_tool()
-async def bili_verify_recent_comments(grace_min: int = _VERIFY_GRACE_MIN_DEFAULT, limit: int = 20) -> str:
-    """
-    发后复核：对 verify-pending 里的最近发出记录做登录态出网核对（只读，不改账本）
-
-    对抗压审/风控静默失败：bili_reply 返回成功 ≠ 评论真的可见。本工具逐条核对
-    B 站评论区里能否看到那条评论。**审核宽限窗**：发出后 grace_min 分钟内查不到
-    只报 in-review（审核中），不判 missing，杜绝把审核中误判成压审。
-
-    Args:
-        grace_min: 审核宽限窗（分钟），缺省 10；宽限期内只报 in-review
-        limit: 最多核对条数（默认 20，从最旧开始，避免一次出网太多）
-
-    Returns:
-        results（逐条 verdict：found / in-review / missing / probe-error）与 summary
-    """
-    try:
-        pending = await asyncio.to_thread(_verify_pending_read)
-    except Exception as e:
-        return _err(f"verify-pending 读取失败: {e}")
-    if not pending:
-        return _ok({"success": True, "results": [], "summary": {"total": 0, "note": "没有待核记录（bili_reply 发出时会自动记）"}})
+def _verify_cred_headers() -> dict:
     cred = get_cred()
     sessdata = str(getattr(cred, "sessdata", "") or "")
     buvid3 = str(getattr(cred, "buvid3", "") or "")
     dede = str(getattr(cred, "dedeuserid", "") or "")
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+    return {
+        "User-Agent": "Mozilla/5.0 (Windows NT, 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
         "Referer": "https://www.bilibili.com/",
         "Cookie": f"SESSDATA={sessdata}; buvid3={buvid3}; DedeUserID={dede}",
     }
+
+
+async def _verify_run(grace_min: int, limit: int) -> dict:
+    """
+    核对的核心（手动工具与旁路复核共用）。
+
+    做四件事：读待核 → 逐条出网核对（宽限窗内的只标 in-review，不出网）→ 把核过的结果写成账本
+    `verify` 事件 → 把已出结论（found / missing）的条目从待核清单移除（probe-error 的留着下轮再核）。
+    返回 {"results": [...逐条...], "summary": {...}}；不抛。
+    """
+    try:
+        pending = await asyncio.to_thread(_verify_pending_read)
+    except Exception as e:
+        return {"results": [], "summary": {"total": 0, "error": f"verify-pending 读取失败: {e}"}}
+    if not pending:
+        return {"results": [], "summary": {"total": 0, "note": "没有待核记录（bili_reply 发出时会自动记）"}}
+    headers = _verify_cred_headers()
     grace = max(0, int(grace_min if grace_min is not None else _VERIFY_GRACE_MIN_DEFAULT))
     cap = max(1, min(int(limit or 20), 50))
     now_ts = datetime.now(timezone.utc).timestamp()
@@ -1193,11 +1220,8 @@ async def bili_verify_recent_comments(grace_min: int = _VERIFY_GRACE_MIN_DEFAULT
     results: list = []
     async with aiohttp.ClientSession() as sess:
         for entry in batch:
-            try:
-                ts = datetime.fromisoformat(str(entry.get("t") or "").replace("Z", "+00:00")).timestamp()
-                age_min = max(0.0, (now_ts - ts) / 60.0)
-            except Exception:
-                ts, age_min = None, None
+            ts = _verify_entry_ts(entry)
+            age_min = max(0.0, (now_ts - ts) / 60.0) if ts is not None else None
             item = {
                 "t": entry.get("t"), "round": entry.get("round"), "bvid": entry.get("bvid"),
                 "rpid": entry.get("rpid"), "root": entry.get("root") or None,
@@ -1211,6 +1235,29 @@ async def bili_verify_recent_comments(grace_min: int = _VERIFY_GRACE_MIN_DEFAULT
                 item.update({"verdict": probe["verdict"], "detail": probe["detail"],
                              **({"ageMin": round(age_min, 1)} if age_min is not None else {})})
             results.append(item)
+    probed = [r for r in results if r["verdict"] != "in-review"]
+    ledger_events = []
+    for r in probed:
+        ledger_events.append({
+            "type": "verify", "t": _now_iso(), "round": _current_round_id() or r.get("round") or "",
+            "bvid": r.get("bvid"), "rpid": r.get("rpid"),
+            "verdict": r["verdict"],
+            "visible": True if r["verdict"] == "found" else False if r["verdict"] == "missing" else None,
+            "detail": r.get("detail") or "", "targetRound": r.get("round") or "",
+        })
+    ledger_error = ""
+    if ledger_events:
+        try:
+            await asyncio.to_thread(_sync_append_ledger, _persona_home() / _LEDGER_FILE_NAME,
+                                    [json.dumps(ev, ensure_ascii=False, separators=(",", ":")) for ev in ledger_events])
+        except Exception as e:
+            ledger_error = str(e)
+    done_keys = {(str(r.get("bvid") or ""), str(r.get("rpid") or "")) for r in probed if r["verdict"] != "probe-error"}
+    if done_keys:
+        try:
+            await asyncio.to_thread(_sync_verify_prune, done_keys)
+        except Exception as e:
+            logger.warning("verify-pending 清理失败（下次会重核，不影响结论）：%s", e)
     summary = {"total": len(pending), "checked": len(results),
                "found": sum(1 for r in results if r["verdict"] == "found"),
                "inReview": sum(1 for r in results if r["verdict"] == "in-review"),
@@ -1218,8 +1265,63 @@ async def bili_verify_recent_comments(grace_min: int = _VERIFY_GRACE_MIN_DEFAULT
                "probeError": sum(1 for r in results if r["verdict"] == "probe-error")}
     if summary["missing"]:
         summary["note"] = "missing = 宽限窗后仍查不到，疑似被压审/删除；不要重发同文，先看 missing 条目的视频再定"
-    return _ok({"success": True, "results": results, "summary": summary})
+    if ledger_error:
+        summary["ledgerError"] = f"verify 事件写账本失败: {ledger_error}"
+    return {"results": results, "summary": summary}
 
+
+async def _verify_sidepass() -> dict | None:
+    """
+    旁路复核入口（方案 D）：只在真有「过了宽限窗」的待核条目时出网，每次 ≤ _VERIFY_SIDE_LIMIT 条。
+    返回 None = 这次没核（没待核 / 间隔太近 / 出错），调用方什么都不用做。
+    """
+    global _verify_side_last_ts
+    now_ts = datetime.now(timezone.utc).timestamp()
+    if now_ts - _verify_side_last_ts < _VERIFY_SIDE_GAP_SEC:
+        return None
+    try:
+        pending = await asyncio.to_thread(_verify_pending_read)
+        grace = _VERIFY_GRACE_MIN_DEFAULT
+        due = [e for e in pending
+              if (lambda ts: ts is not None and (now_ts - ts) / 60.0 >= grace)(_verify_entry_ts(e))]
+        if not due:
+            _verify_side_last_ts = now_ts
+            return None
+        _verify_side_last_ts = now_ts
+        out = await _verify_run(grace, _VERIFY_SIDE_LIMIT)
+        s = out.get("summary") or {}
+        logger.info("发后复核（旁路）：核 %s 条 · 可见 %s · 不可见 %s · 探测失败 %s",
+                    len([r for r in out.get("results") or [] if r.get("verdict") != "in-review"]),
+                    s.get("found"), s.get("missing"), s.get("probeError"))
+        return out
+    except Exception as e:
+        logger.warning("发后复核（旁路）失败，本轮跳过：%s", e)
+        return None
+
+
+@_gated_tool()
+async def bili_verify_recent_comments(grace_min: int = _VERIFY_GRACE_MIN_DEFAULT, limit: int = 20) -> str:
+    """
+    发后复核（手动触发）：对 verify-pending 里的最近发出记录做登录态出网核对
+
+    对抗压审/风控静默失败：bili_reply 返回成功 ≠ 评论真的可见。本工具逐条核对
+    B 站评论区里能否看到那条评论。**审核宽限窗**：发出后 grace_min 分钟内查不到
+    只报 in-review（审核中），不判 missing，杜绝把审核中误判成压审。
+
+    说明：值班轮**不需要**调这个工具 —— 每轮第 0 步 bili_received_replies 会自动做同样的核对，
+    结果直接写进账本（type='verify'），控制台概览据此报警。本工具留给账号主人手动排查。
+
+    Args:
+        grace_min: 审核宽限窗（分钟），缺省 10；宽限期内只报 in-review
+        limit: 最多核对条数（默认 20，从最旧开始，避免一次出网太多）
+
+    Returns:
+        results（逐条 verdict：found / in-review / missing / probe-error）与 summary
+    """
+    out = await _verify_run(grace_min, limit)
+    if out["summary"].get("error"):
+        return _err(out["summary"]["error"])
+    return _ok({"success": True, **out})
 
 # ========== Tool 7: 批量采集 ==========
 
@@ -2064,8 +2166,22 @@ async def bili_received_replies() -> str:
     **不是新互动，直接跳过**；只有 already_replied=false 的才需要跟进。
 
     Returns:
-        回复列表（含 already_replied / bvid / target_rpid 标注）
+        回复列表（含 already_replied / bvid / target_rpid 标注）；若本次顺带做了发后复核，另带 verify 块
     """
+    # ⭐ 发后复核旁路（2026-12-03 方案 D）：本工具是章程第 0 步、每轮必调，在这里顺带核对上一轮发出的评论。
+    #    结果直接写账本，模型不需要做任何事；verify 块只是告知。
+    verify_block = None
+    try:
+        side = await _verify_sidepass()
+    except Exception:
+        side = None
+    if side and side.get("summary"):
+        s = dict(side["summary"])
+        s["note"] = ("宿主已自动复核上一轮发出的评论并把结果记进账本，你不需要调用任何工具。"
+                     "missing 只表示疑似压审，不要重发同文。")
+        verify_block = {"summary": s,
+                        "items": [{k: r.get(k) for k in ("bvid", "rpid", "verdict", "textHead")}
+                                  for r in side.get("results") or [] if r.get("verdict") != "in-review"]}
     cred = get_cred()
     try:
         result = await session.get_replies(credential=cred)
@@ -2100,6 +2216,8 @@ async def bili_received_replies() -> str:
             result = {**result,
                       "alreadyRepliedCount": annotated,
                       "note": "already_replied=true 的通知是已经回过的评论，不是新互动，别再回；只跟进 already_replied=false 的"}
+            if verify_block:
+                result["verify"] = verify_block
         return _ok(result)
     except Exception as e:
         # 标注自身失败就原样返回，不阻断值班
