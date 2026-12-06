@@ -20,12 +20,20 @@ export function normalizeAccount(nav, rel) {
   }
 }
 
-export async function fetchAccount(cred, fetchImpl = fetch) {
+/**
+ * @param {number} timeoutMs 单请求硬超时。没有它时接口挂起只能靠 undici 默认的 300 秒兜底，
+ *   而宿主每 5 分钟还会再发一次 ⇒ 挂起的请求越积越多。口径与 lib/replies.js 的 8 秒一致。
+ */
+export async function fetchAccount(cred, fetchImpl = fetch, { timeoutMs = 8000 } = {}) {
   if (!cred?.sessdata) return { loggedIn: false }
   const cookie = `SESSDATA=${cred.sessdata}; bili_jct=${cred.bili_jct || ''}; buvid3=${cred.buvid3 || ''}; DedeUserID=${cred.dedeuserid || ''}`
   const headers = { 'User-Agent': UA, Cookie: cookie, Referer: 'https://www.bilibili.com/' }
-  const nav = await fetchImpl(NAV, { headers }).then((r) => r.json()).catch(() => null)
+  const get = (url) => {
+    const signal = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(timeoutMs) : undefined
+    return fetchImpl(url, { headers, signal }).then((r) => r.json()).catch(() => null)
+  }
+  const nav = await get(NAV)
   const mid = nav?.data?.mid
-  const rel = mid ? await fetchImpl(REL(mid), { headers }).then((r) => r.json()).catch(() => null) : null
+  const rel = mid ? await get(REL(mid)) : null
   return normalizeAccount(nav, rel)
 }

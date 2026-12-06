@@ -28,6 +28,7 @@ export function createOverviewHub(opts = {}) {
   let timer = null
   let dirty = true
   let closed = false
+  let lastViewAt = 0
   const subscribers = new Set()
 
   const envelope = () => ({
@@ -79,6 +80,7 @@ export function createOverviewHub(opts = {}) {
     get seq() { return seq },
     /** 读当前信封；从未算过或有未落地的变更时同步重算（/overview 是读接口，不能返回空） */
     view(reason = 'read') {
+      lastViewAt = now()
       if (!data || dirty) {
         if (timer) { cancel(timer); timer = null }
         return recompute(reason)
@@ -95,6 +97,7 @@ export function createOverviewHub(opts = {}) {
      */
     bump(reason = 'bump') {
       if (closed) return envelope()
+      lastViewAt = now()
       if (timer) { cancel(timer); timer = null }
       return recompute(reason)
     },
@@ -104,11 +107,15 @@ export function createOverviewHub(opts = {}) {
       subscribers.add(fn)
       return () => subscribers.delete(fn)
     },
+    /** 有没有 SSE 订阅者。宿主用它决定「有人在看才做」的后台动作（2s 文件巡检、账号定时刷新）。 */
+    hasSubscribers() { return subscribers.size > 0 },
+    /** 最近一次有人读概览（view/bump）的时刻；SSE 不可用、客户端退化为轮询时靠它判断有没有观众。 */
+    get lastViewAt() { return lastViewAt },
     close() {
       closed = true
       if (timer) { cancel(timer); timer = null }
       subscribers.clear()
     },
-    stats() { return { seq, degraded, lastError, dataUpdatedAt, pending: !!timer } },
+    stats() { return { seq, degraded, lastError, dataUpdatedAt, pending: !!timer, subscribers: subscribers.size } },
   }
 }

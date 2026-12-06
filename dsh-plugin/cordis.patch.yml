@@ -1,6 +1,6 @@
 # B站分身 —— DSH bundle patch
 # 两条挂载：
-# 1) bili-fenshen-mcp —— DSH 原生 MCP client 挂本项目 venv 里的 bilibili-mcp（28 工具，零重写）；
+# 1) bili-fenshen-mcp —— DSH 原生 MCP client 挂本项目 venv 里的 bilibili-mcp（工具数以 mcp_server.py 的 @_gated_tool 为准，零重写）；
 #    白名单门禁由 mcp_server.py 的 BILI_MCP_TOOLS 实现（未设 = 全量，兼容既有用法）。
 # 2) bili-fenshen —— Host 插件本体（值班调度/手动触发/日志）。
 #

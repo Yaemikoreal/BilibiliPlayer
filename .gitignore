@@ -33,6 +33,9 @@ env/
 .DS_Store
 Thumbs.db
 
+# 用户反馈截图原件（含账号头像；根因已沉淀到 docs/analysis/）
+docs/问题反馈/
+
 # 本地会话产物（截图 / 诊断脚本 / 临时报告 / 本机 MCP 工具）
 _session_export/
 _login_diag.*

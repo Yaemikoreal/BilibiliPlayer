@@ -9,6 +9,8 @@ const pluginDir = dirname(dirname(fileURLToPath(import.meta.url)))
 const ReactStub = {
   createElement: (...args) => ({ __el: args }),
   Fragment: 'Fragment',
+  // client.js 在模块加载期就会执行 React.memo(…)，桩缺了会 TypeError（只加载不渲染，原样返回即可）
+  memo: (fn) => fn,
   useState: (v) => [typeof v === 'function' ? v() : v, () => {}],
   useEffect: () => {},
   useCallback: (fn) => fn,

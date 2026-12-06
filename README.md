@@ -2,14 +2,14 @@
 
 <h1 align="center">BilibiliPlayer ｜ 让 AI 直接操作B站</h1>
 
-<p align="center"><b>29 个 MCP 工具，一个跑在本机的 MCP Server —— 把B站变成 Agent 可调用的能力。</b><br>
+<p align="center"><b>35 个 MCP 工具，一个跑在本机的 MCP Server —— 把B站变成 Agent 可调用的能力。</b><br>
 搜索 · 字幕 · 弹幕 · 评论 · 点赞 · 发动态 · 投稿 · 排行榜 · 私信 · 收藏夹</p>
 
-<p align="center"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.10+"> <img src="https://img.shields.io/badge/MCP-Model_Context_Protocol-4D6BFE?style=flat-square" alt="MCP"> <img src="https://img.shields.io/badge/tools-29-00A1D6?style=flat-square" alt="29 tools"> <a href="https://github.com/Yaemikoreal/BilibiliPlayer/actions/workflows/ci.yml"><img src="https://github.com/Yaemikoreal/BilibiliPlayer/actions/workflows/ci.yml/badge.svg" alt="CI"></a><br>
+<p align="center"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.10+"> <img src="https://img.shields.io/badge/MCP-Model_Context_Protocol-4D6BFE?style=flat-square" alt="MCP"> <img src="https://img.shields.io/badge/tools-35-00A1D6?style=flat-square" alt="35 tools"> <a href="https://github.com/Yaemikoreal/BilibiliPlayer/actions/workflows/ci.yml"><img src="https://github.com/Yaemikoreal/BilibiliPlayer/actions/workflows/ci.yml/badge.svg" alt="CI"></a><br>
 <img src="https://img.shields.io/badge/DSH-plugin-8A2BE2?style=flat-square" alt="DSH plugin"> <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-yellow?style=flat-square" alt="MIT"></a> <a href="./CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-2ea44f?style=flat-square" alt="PRs welcome"></a></p>
 
 - 🔒 **纯本地运行**：MCP Server 只跑在你自己的机器上，登录凭证写在本地 `bili_credential.json`（已 `.gitignore`），不经过任何第三方服务器，也没有远程后端。
-- 🧰 **真接口，不是爬虫壳**：29 个工具全部基于 [`bilibili-api-python`](https://github.com/Nemo2011/bilibili-api)，读写都走B站 Web API，登录沿用官方扫码流程。
+- 🧰 **真接口，不是爬虫壳**：35 个工具全部基于 [`bilibili-api-python`](https://github.com/Nemo2011/bilibili-api)，读写都走B站 Web API，登录沿用官方扫码流程。
 - 🤖 **Agent 拿来就能干活**：标准 MCP（stdio）接入 Claude Code / Cursor / Cline / OpenClaw；还附赠 DSH 插件「B站分身」——看板 + 操作台 + 值班章程，能让 Agent 自己运营一个小号。
 
 ## ⚡ 30 秒上手
@@ -47,9 +47,9 @@ pip install -r requirements.txt
 | 📊 | **发现与榜单** | 热门、热搜、每周必看、分区排行榜、UP 主与收藏夹数据 |
 | 💬 | **互动与消息** | 评论/楼中楼回复、点赞、私信、未读与 @/点赞通知 |
 
-每个工具的参数、默认值与上限见下方 [29 个工具全览](#-29-个工具全览)。
+每个工具的参数、默认值与上限见下方 [35 个工具全览](#-35-个工具全览)。
 
-## 🧰 29 个工具全览
+## 🧰 35 个工具全览
 
 > 全部注册在 `mcp_server.py`（FastMCP，stdio 传输），工具名与下方表格逐一对应。数量上限来自代码里的钳位逻辑，不是宣传口径。
 
@@ -122,14 +122,30 @@ pip install -r requirements.txt
 
 </details>
 
+<details>
+<summary><b>🕶️ 值班与分身（6）</b> — 内容源、记账/报告、人设沉淀、发后复核</summary>
+
+> 这 6 个是「B站分身」插件值班轮专用：数据层直接读写插件家目录（`BILI_FENSHEN_HOME`，默认 `~/.dsh/bili-fenshen`），所以只在配了家目录的场景下有意义。
+
+| Tool | 作用 | 要点 |
+|---|---|---|
+| `bili_feed` | 一次拉齐内容源 | 最常访问前 N 个关注 UP 的最新投稿，已按账本标 `seen`；`limit_up`≤20、`per_up`≤5 |
+| `bili_ledger_append` | 批量追加账本事件 | 宿主补 `t`/`round`、校验必填字段、同 round/type/bvid/text 去重；单次 ≤40 条 |
+| `bili_report_append` | 追加本轮日报 | 写到 `out/<日期>.md`，校验标题里的 round id，重复提交会被拒 |
+| `bili_persona_lore` | 取见闻正文 | 按关键词中文子串匹配 + 今日冷却，只回最相关 1–2 条（≤600 字） |
+| `bili_persona_note` | 沉淀人设候选 | `kind=corpus/lore`；社区梗必须带 `originalText`（原帖热评原文） |
+| `bili_verify_recent_comments` | 发后复核（手动排查用） | 登录态核对 `verify-pending.jsonl` 里的评论是否公开可见（对抗压审），10 分钟审核宽限窗。**值班轮不需要调它**：每轮第 0 步 `bili_received_replies` 会自动核对并写账本，控制台据此报警、熔断 |
+
+</details>
+
 ## 🖥️ DSH 插件「B站分身」
 
-[dsh-plugin/](./dsh-plugin/) 是 DeepSeek Harness 插件：把上面 29 个工具挂载给 DSH 的 Agent，再配一套**值班章程**，让它按配额自动运营一个小号——刷到 → 看 → 赞 → 评 → 被回复 → 我回，全程可审计。控制台按 **DSH UI 规范**重做为 7 页：概览 / 实时 / 活动 · 生命周期 / 日报 / 判重表 / 人设工作室 / 设置。
+[dsh-plugin/](./dsh-plugin/) 是 DeepSeek Harness 插件：把上面 35 个工具挂载给 DSH 的 Agent，再配一套**值班章程**，让它按配额自动运营一个小号——刷到 → 看 → 赞 → 评 → 被回复 → 我回，全程可审计。控制台按 **DSH UI 规范**做成 **3 页**：今日 / 记录 / 配置（记录含「动态 / 报告」两视图，配置左侧 5 组常驻；实时运行条与事件流并入今日）。
 
 <p align="center"><img src="docs/demo/shots/v3-overview-dark.png" alt="B站分身控制台 v3：概览（值班/账号/配额/存在感/最近活动/人设/本地检查）" width="100%"></p>
 
 <details>
-<summary><b>更多界面截图</b>：实时 / 活动生命周期 / 判重表 / 人设工作室 / 日报 / 设置</summary>
+<summary><b>更多界面截图</b>（v3 设计稿；v4 已把实时并入概览、判重表并入活动）：概览 / 活动 / 日报 / 人设 / 设置</summary>
 
 | 实时（阶段轨 + 事件流） | 活动生命周期 |
 |:---:|:---:|
@@ -137,7 +153,7 @@ pip install -r requirements.txt
 
 | 人设工作室（8 页签） | 设置（DSH 设置卡） |
 |:---:|:---:|
-| <img src="docs/demo/shots/v3-persona-dark.png" alt="人设工作室：卡片/编译预览/质量/语料库/见闻库/状态/版本/沙盒"> | <img src="docs/demo/shots/v3-settings-dark.png" alt="设置：宿主设置卡、stacked 字段、显式保存条"> |
+| <img src="docs/demo/shots/v3-persona-dark.png" alt="人设页：人设卡 / 素材库 / 预览与质量（v3 设计稿里是 8 个页签）"> | <img src="docs/demo/shots/v3-settings-dark.png" alt="设置：宿主设置卡、stacked 字段、显式保存条"> |
 
 | 判重表 | 日报 |
 |:---:|:---:|
@@ -165,7 +181,7 @@ dsh plugin --profile desktop add link:<项目路径>/dsh-plugin
 flowchart LR
     U["你 / Agent 会话"] -->|自然语言| C["MCP Client<br/>Claude Code · Cursor · Cline · OpenClaw"]
     U -->|值班调度| P["dsh-plugin<br/>dsh-bili-fenshen<br/>看板 + 操作台 + 章程"]
-    C -->|stdio / JSON-RPC| S["mcp_server.py<br/>FastMCP · 29 tools"]
+    C -->|stdio / JSON-RPC| S["mcp_server.py<br/>FastMCP · 35 tools"]
     P -->|白名单挂载| S
     S --> L["bilibili-api-python"]
     L -->|Web API| B[("B站")]
@@ -224,7 +240,7 @@ flowchart LR
 
 ```text
 BilibiliPlayer/
-├── mcp_server.py            # MCP Server 主文件（29 个工具，FastMCP / stdio）
+├── mcp_server.py            # MCP Server 主文件（35 个工具，FastMCP / stdio）
 ├── bili_login.py            # 命令行扫码登录（备用入口）
 ├── requirements.txt         # Python 依赖（bilibili-api-python / aiohttp / mcp）
 ├── CONTEXT.md               # 领域术语表：值班轮 / 章程 / 账本 / 活动……
