@@ -53,6 +53,8 @@ jobs:
       #    verify-pending TTL、lint 门 / lore / note 的 Python 侧）。以前 CI 不装依赖，它们找不到
       #    「装了 bilibili_api + mcp 的解释器」就整体 skip —— 无人值守的保命逻辑在 CI 上一次都没跑过。
       BILI_PYTHON: python3
+      # usedToday 等用例按「本地日」语义断言；GitHub runner 默认 UTC，会让用例前置条件不成立。
+      TZ: Asia/Shanghai
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -73,7 +75,7 @@ jobs:
       - name: Run node --test
         run: node --test test/*.test.js 2>&1 | tee /tmp/test.log
 
-      - name: Guard: Python-probe tests must not be skipped
+      - name: "Guard: Python-probe tests must not be skipped"
         run: |
           if grep -Eq '^# skipped [1-9]' /tmp/test.log; then
             echo "::error::有测试被 skip（多半是 Python 探针没找到解释器）"
