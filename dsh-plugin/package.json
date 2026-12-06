@@ -1,7 +1,7 @@
 {
     "name":  "dsh-bili-fenshen",
     "version":  "0.5.0",
-    "description":  "B站分身：让 Agent 稳定、高效地运营你的B站小号——混迹视频与评论区",
+    "description":  "DeepSeek Harness 插件：按章程、配额与人设运营一个B站小号",
     "license":  "MIT",
     "private":  true,
     "type":  "module",

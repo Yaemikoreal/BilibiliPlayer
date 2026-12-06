@@ -45,7 +45,7 @@ Python 侧的离线单测住在插件测试里（`test/mcp-write-paths.test.js`�
 ### 数据层 `mcp_server.py`
 
 - 每个工具用 `@_gated_tool()` 注册，**不要用 `@mcp.tool()`**。`BILI_MCP_TOOLS`（逗号分隔）是白名单门禁：名单外的工具根本不注册，模型看不见——值班轮的最小授权依赖这层。
-- 当前代码里有 **35 个** `@_gated_tool`；README（29）、插件 README（32）、cordis.patch.yml（28）里的数字都过时了。加工具时以 `grep -c '@_gated_tool' mcp_server.py` 为准，并同步更新 README 徽章/表格。
+- 当前代码里有 **35 个** `@_gated_tool`。根 README、插件 README 与 `docs/TOOLS.md` 的数字由 `dsh-plugin/test/docs-drift.test.js` 守护；加工具时以 `grep -c '@_gated_tool' mcp_server.py` 为准，三处一起改。
 - 统一返回约定：成功 `_ok({...})`，失败 `_err("原因", **上下文)`，返回 JSON 字符串（`ensure_ascii=False`）。
 - 日志只走 `logging`（stderr）；`print` 会污染 stdio 的 JSON-RPC 流。
 - 凭证：`bili_credential.json`（已 gitignore），可用 `BILI_CRED_FILE` 覆盖。
@@ -61,10 +61,10 @@ Python 侧的离线单测住在插件测试里（`test/mcp-write-paths.test.js`�
 | 文件 | 职责 | 不该做 |
 |---|---|---|
 | `index.js` | Host：`apply(ctx, config)` 装配、调度 tick、`runDuty` 拉起 headless 值班轮、overlay 生成、账本/报告落盘、`/api/bili-fenshen/*` 路由（工厂 `lib/api.js` + 人设端点 `lib/persona-routes.js` + legacy `/status` `/report` `/login/*` `/cred`） | 不直接出网写 B 站 |
-| `client.js` | Client：5 页控制台（概览/活动/日报/人设/设置），数据全部来自本机 API | 不持有业务状态 |
+| `client.js` | Client：3 页控制台（今日/记录/配置），数据全部来自本机 API | 不持有业务状态 |
 | `lib/*.js` | 纯逻辑（账本、排班、聚合、人设、路由工厂、发后复核口径 `verify.js`、诊断……），`node --test` 覆盖 | 不做 UI、不产生副作用 |
 
-路由单一归属：工厂拥有的路径不在 `legacyHandle` 留副本、人设端点只在 `lib/persona-routes.js` —— `test/route-ownership.test.js` 守着。空闲期（没人看控制台、没在值班）宿主不做磁盘巡检、不出网，改动定时器时保持这个门控。
+路由单一归属：工厂拥有的路径不在 `legacyHandle` 留副本、人设端点只在 `lib/persona-routes.js` —— `test/route-ownership.test.js` 守着。空闲期（没人看控制台、没在值班）概览刷新与账号拉取停止；回复通知轮询只在近 7 天有发言时出网。改动定时器时保持这个门控。
 
 关键机制：
 

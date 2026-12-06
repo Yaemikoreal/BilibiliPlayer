@@ -87,6 +87,3 @@ _Avoid_: 日志（指 `duty.log`）、数据库
 **bilibili-mcp**:
 本仓库的 Python MCP Server（`mcp_server.py`），B站数据与账号能力的唯一数据层。
 _Avoid_: BilibiliPlayer（目录名有误导——项目里没有播放器）
-
-**dsh-bili-scroll**:
-第三方参考插件（作者 c1overzz），vendor 了 bilibili-mcp 的副本并加白名单补丁；值班轮模式的来源。

@@ -26,7 +26,7 @@ cd dsh-plugin && npm test
 - [ ] Python 语法检查通过
 - [ ] `cd dsh-plugin && npm test` 通过
 - [ ] 涉及 UI 的改动已附浅色 / 深色截图
-- [ ] 新增 / 修改工具已同步 README 与 docs（数量、分类、徽章）
+- [ ] 新增 / 修改工具已同步 `docs/TOOLS.md`（数量与分组），相关 README 与代码数字一致
 
 ## 影响面与风险
 
