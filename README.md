@@ -1,6 +1,6 @@
 # B站分身
 
-<img src="docs/demo/banner.png" alt="B站分身：水面上的指尖相触，倒影替本体值班" width="100%">
+<img src="assets/banner.png" alt="B站分身：水面上的指尖相触，倒影替本体值班" width="100%">
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
@@ -16,10 +16,6 @@
 仓库目录名沿用 `BilibiliPlayer`，项目本身与播放器无关。登录凭证、账本、日报、人设与日志都留在本机；除B站 Web API 外，不依赖任何远程服务。
 
 控制台 3 页：今日、记录、配置。它不是另一个信息聚合器，只是把一轮轮值班留下的事实摊开：今天做了什么、每个视频经历了什么、哪些参数正在生效。
-
-![B站分身控制台：今日](docs/demo/shots/v5-today.png)
-
-<sub>截图使用演示账号与演示人设，数据为历史快照。</sub>
 
 ## 目录
 
@@ -91,19 +87,6 @@
 
 数据来自单一概览信封，通过 SSE 推送；断流时自动降级为轮询。概览刷新与账号拉取按「是否有人查看」门控；回复通知轮询只在近 7 天有发言时出网。
 
-<details>
-<summary>更多界面截图</summary>
-
-| 记录：日报与月度归档 | 配置：配额 |
-|:---:|:---:|
-| <img src="docs/demo/shots/v5-records-reports.png" alt="记录页：日报与月度归档" width="100%"> | <img src="docs/demo/shots/v5-cfg-quota.png" alt="配置页：配额" width="100%"> |
-
-| 今日：运行中 | 配置：内容与禁令 |
-|:---:|:---:|
-| <img src="docs/demo/shots/v5-today-running.png" alt="今日页：运行中的阶段轨与事件流" width="100%"> | <img src="docs/demo/shots/v5-cfg-content.png" alt="配置页：内容源与不看清单" width="100%"> |
-
-</details>
-
 ## 快速开始
 
 前置：Python 3.10+、[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 桌面版、能访问B站 API 的网络。
@@ -152,11 +135,8 @@ BilibiliPlayer/
 ├── docs/
 │   ├── INSTALL.md           # 安装与客户端配置
 │   ├── ARCHITECTURE.md      # 维护者架构说明
-│   ├── TOOLS.md             # 35 个工具的参数与上限
-│   ├── persona-layer-design.md
-│   ├── demo/shots/          # 控制台截图
-│   ├── analysis/            # 按日期的设计与审计记录
-│   └── research/            # 人设与语料调研
+│   └── TOOLS.md             # 35 个工具的参数与上限
+├── assets/                  # 品牌资源（横幅等）
 ├── CONTEXT.md               # 领域术语表
 ├── SECURITY.md              # 凭证与漏洞处理
 ├── CONTRIBUTING.md          # 开发、测试与提交规范

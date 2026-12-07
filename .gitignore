@@ -36,6 +36,18 @@ Thumbs.db
 # 用户反馈截图原件（含账号头像；根因已沉淀到 docs/analysis/）
 docs/问题反馈/
 
+# ⭐ 云端仓库只放运行代码与必需资源：以下文档/演示/Agent 指令只留本机，不入 git
+CLAUDE.md
+AGENTS.md
+docs/analysis/
+docs/research/
+docs/superpowers/
+docs/demo/
+docs/persona-layer-design.md
+docs/CODEBASE-IMPROVEMENT-PLAN.md
+docs/CONSOLE-ISSUES-*.md
+persona-snapshots/
+
 # ⭐ 语料原文与调研报告：含真实用户 UID / 昵称 / IP 属地，绝不入库
 # 原始数据留在本机 BilibiliPlayer-local/（不入 git）；需要分享时只给脱敏汇总
 bilibili-research/
