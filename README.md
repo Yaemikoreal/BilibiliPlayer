@@ -1,5 +1,14 @@
 # B站分身
 
+<img src="docs/demo/banner.png" alt="B站分身：水面上的指尖相触，倒影替本体值班" width="100%">
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+[![Node 18+](https://img.shields.io/badge/node-18%2B-green.svg)](https://nodejs.org/)
+[![CI](https://github.com/Yaemikoreal/BilibiliPlayer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Yaemikoreal/BilibiliPlayer/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Yaemikoreal/BilibiliPlayer.svg)](https://github.com/Yaemikoreal/BilibiliPlayer/releases)
+[![Stars](https://img.shields.io/github/stars/Yaemikoreal/BilibiliPlayer.svg)](https://github.com/Yaemikoreal/BilibiliPlayer/stargazers)
+
 > DeepSeek Harness 插件 · 按章程、配额与人设照看一个B站小号
 
 **dsh-bili-fenshen** 是一个运行在本机的 DSH 插件。它把本地 MCP 数据层挂载给 Agent，再配上一份值班章程、一套人设卡和一本可回查的账本，让 Agent 按排班与配额完成内容消费与评论区互动。
@@ -11,6 +20,27 @@
 ![B站分身控制台：今日](docs/demo/shots/v5-today.png)
 
 <sub>截图使用演示账号与演示人设，数据为历史快照。</sub>
+
+## 目录
+
+<details>
+<summary>展开</summary>
+
+- [它是什么](#它是什么)
+- [它做什么](#它做什么)
+- [一轮值班](#一轮值班)
+- [控制台](#控制台)
+- [快速开始](#快速开始)
+- [使用边界](#使用边界)
+- [仓库结构](#仓库结构)
+- [数据层与工具](#数据层与工具)
+- [人设与章程](#人设与章程)
+- [安全与免责](#安全与免责)
+- [开发与测试](#开发与测试)
+- [文档](#文档)
+- [许可证](#许可证)
+
+</details>
 
 ## 它是什么
 
@@ -74,30 +104,27 @@
 
 </details>
 
-## 安装
+## 快速开始
 
 前置：Python 3.10+、[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 桌面版、能访问B站 API 的网络。
 
 ```bash
 git clone https://github.com/Yaemikoreal/BilibiliPlayer.git
 cd BilibiliPlayer
-
 python -m venv .venv
-# Windows
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-# macOS / Linux
-./.venv/bin/python -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt   # Windows
+# ./.venv/bin/python -m pip install -r requirements.txt          # macOS / Linux
 ```
 
-把 `dsh-plugin/cordis.patch.yml` 里的 `command`、`args`、`cwd` 三处绝对路径改成你的项目位置，然后安装插件并重启 DSH：
+把 `dsh-plugin/cordis.patch.yml` 里的 `command` / `args` / `cwd` 改成你的项目路径，安装并重启 DSH：
 
 ```bash
 dsh plugin --profile desktop add link:<项目路径>/dsh-plugin
 ```
 
-重启后打开左侧栏「B站分身」，点右上角「重新扫码」，用B站 App 确认；再到「配置 → 模型与环境」跑一次「一键诊断」。确认依赖、MCP 连接、登录与模型均就绪后，点「跑一轮」。
+重启后打开「B站分身」，右上角「重新扫码」登录 → 「配置 → 模型与环境」跑一次一键诊断 → 点「跑一轮」。默认不自动排班。
 
-> 完整步骤、Windows / macOS / Linux 差异、单独接入 MCP 客户端、ffmpeg 与常见故障：**[docs/INSTALL.md](docs/INSTALL.md)**。
+> 完整步骤、平台差异、单独接入 MCP 客户端、ffmpeg 与常见故障：**[docs/INSTALL.md](docs/INSTALL.md)**。
 
 ## 使用边界
 
