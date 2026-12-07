@@ -36,6 +36,15 @@ Thumbs.db
 # 用户反馈截图原件（含账号头像；根因已沉淀到 docs/analysis/）
 docs/问题反馈/
 
+# ⭐ 语料原文与调研报告：含真实用户 UID / 昵称 / IP 属地，绝不入库
+# 原始数据留在本机 BilibiliPlayer-local/（不入 git）；需要分享时只给脱敏汇总
+bilibili-research/
+docs/research/raw/
+corpus_all.json
+*评论社交语言调研报告*.md
+*人设卡反思与修改建议*.md
+*活人感语言学习报告*.md
+
 # 本地会话产物（截图 / 诊断脚本 / 临时报告 / 本机 MCP 工具）
 _session_export/
 _login_diag.*
