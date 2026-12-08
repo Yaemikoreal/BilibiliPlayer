@@ -43,6 +43,10 @@ const PYTHON = (() => {
 })()
 
 const ROOT = mkdtempSync(join(tmpdir(), 'bf-write-'))
+// 凭证隔离：测试不得依赖仓库根目录的真实 bili_credential.json（私密文件、云端不存在）。
+// 用临时 dummy 凭证让 get_cred() 通过，所有出网调用仍被打桩。
+const CRED = join(ROOT, 'cred.json')
+writeFileSync(CRED, JSON.stringify({ sessdata: 'test', bili_jct: 'test', buvid3: 'test', dedeuserid: '1' }))
 after(() => { try { rmSync(ROOT, { recursive: true, force: true }) } catch { /* 清理失败不掩盖结果 */ } })
 
 const SCRIPT = String.raw`
@@ -180,7 +184,7 @@ let cached = null
 const result = () => {
   if (cached) return cached
   if (!PYTHON) throw new Error('no python')
-  const env = { ...process.env, BILI_FENSHEN_HOME: join(ROOT, 'boot'), PYTHONIOENCODING: 'utf-8' }
+  const env = { ...process.env, BILI_FENSHEN_HOME: join(ROOT, 'boot'), BILI_CRED_FILE: CRED, PYTHONIOENCODING: 'utf-8' }
   delete env.BILI_MCP_TOOLS        // 全量注册：这些工具必须在白名单外也能直接调用
   delete env.BILI_FENSHEN_ROUND_ID // round id 只从 state.json 走，测「缺 round」分支
   const res = spawnSync(PYTHON, ['-'], { cwd: REPO_ROOT, encoding: 'utf8', timeout: 180000, env, input: SCRIPT })

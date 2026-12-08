@@ -15,7 +15,7 @@ const {
 } = await import('../lib/persona/index.js')
 const { smokeCard } = await import('./fixtures/persona/smoke-card.js')
 
-const whalePath = fileURLToPath(new URL('../prompts/persona-whale.md', import.meta.url))
+const whalePath = fileURLToPath(new URL('./fixtures/persona-whale.md', import.meta.url))
 
 test('播种：空家目录 ⇒ 默认 preset:whale（开箱即用）', () => {
   const r = seedIfEmpty({ legacyPrompt: '' })
@@ -64,7 +64,7 @@ test('W3-5：personaPrompt 支持 preset:<id>（走卡链路，不 legacy 直通
 })
 
 test('W3-5：personaPrompt 支持相对路径（按插件根解析）', () => {
-  const r = resolvePersona({ cfg: { personaPrompt: 'prompts/persona-whale.md' }, roundId: 'R1' })
+  const r = resolvePersona({ cfg: { personaPrompt: 'test/fixtures/persona-whale.md' }, roundId: 'R1' })
   assert.equal(r.mode, 'legacy', '相对路径能解析就仍走 legacy 直通（行为不变）')
   assert.match(r.before, /按这个来说话/)
   assert.match(r.before, /读自文件/)

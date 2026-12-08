@@ -8,7 +8,7 @@ import { SPEC, validateCard, l0Checks, migrateLegacyMarkdown, injectedText } fro
 import { PRESETS_DIR } from '../lib/persona/store.js'
 import { smokeCard } from './fixtures/persona/smoke-card.js'
 
-const preset = (name) => fileURLToPath(new URL(`../prompts/${name}`, import.meta.url))
+const legacyWhale = fileURLToPath(new URL('./fixtures/persona-whale.md', import.meta.url))
 
 test('合规卡：schema 通过，L0 六条全过', () => {
   const card = smokeCard()
@@ -144,7 +144,7 @@ test('口径一致性：L0 认作已注入的单值字段，片段必须真出�
 })
 
 test('迁移器：能拆 v1 markdown，且未识别段落进 creatorNotes + 标 needsReview', () => {
-  const md = readFileSync(preset('persona-whale.md'), 'utf8')
+  const md = readFileSync(legacyWhale, 'utf8')
   const { card, report } = migrateLegacyMarkdown(md, { id: 'migrated', name: '迁移测试' })
   assert.equal(card.spec, SPEC)
   assert.ok(report.mapped.length >= 5, `识别节数：${report.mapped.length}`)

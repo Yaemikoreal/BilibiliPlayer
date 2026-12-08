@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { loadPersona, looksLikePath, expandPath, PERSONA_MAX_CHARS } from '../lib/persona.js'
 
 const dir = () => mkdtempSync(join(tmpdir(), 'bf-persona-'))
-const preset = (name) => fileURLToPath(new URL(`../prompts/${name}`, import.meta.url))
+const legacyWhale = fileURLToPath(new URL('./fixtures/persona-whale.md', import.meta.url))
 
 test('空配置 ⇒ 中性（无 note，不往 prompt 里塞任何东西）', () => {
   const r = loadPersona('')
@@ -95,11 +95,11 @@ test('超长 ⇒ 截断并标注（旧实现静默截断到 6000）', () => {
 })
 
 test('仓库内置人设都能被真实加载（且不超截断线）', () => {
-  for (const name of ['persona-whale.md', 'persona-elaina.md']) {
-    const r = loadPersona(preset(name))
-    assert.equal(r.source, 'file', `${name} 应能读到`)
-    assert.ok(r.text.length > 200, `${name} 内容不应为空`)
-    assert.ok(r.text.length <= PERSONA_MAX_CHARS, `${name} 不应超 ${PERSONA_MAX_CHARS} 字`)
+  for (const file of [legacyWhale]) {
+    const r = loadPersona(file)
+    assert.equal(r.source, 'file', `${file} 应能读到`)
+    assert.ok(r.text.length > 200, `${file} 内容不应为空`)
+    assert.ok(r.text.length <= PERSONA_MAX_CHARS, `${file} 不应超 ${PERSONA_MAX_CHARS} 字`)
   }
 })
 

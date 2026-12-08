@@ -13,7 +13,7 @@ process.env.BILI_FENSHEN_HOME = HOME
 const { buildDutyPrompt } = await import('../index.js')
 const { smokeCard } = await import('./fixtures/persona/smoke-card.js')
 
-const whalePath = fileURLToPath(new URL('../prompts/persona-whale.md', import.meta.url))
+const whalePath = fileURLToPath(new URL('./fixtures/persona-whale.md', import.meta.url))
 const baseCfg = {
   perDay: 5, commentsPerDay: 5, commentsPerRound: 2, likesPerDay: 10, dynamicsPerDay: 1, repliesPerRound: 2,
   keywords: [], followUids: [], avoidList: [], followAuto: false, followPerRound: 0,
