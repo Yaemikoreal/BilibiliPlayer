@@ -14,8 +14,10 @@ import { windowPool } from './overview.js'
 import {
   personaHealth, previewPersona, listPresets, savePersonaCard, loadBank, bankStats,
   readActive, writeActive, loadCard, listVersions, readVersion, normalizeBank, resolveLoreIndex, lorePath, loadState,
-  editExpressionBank, editLoreIndex, writeLoreBody, resolveBudget, materializeUserCopy,
+  editExpressionBank, editLoreIndex, writeLoreBody, materializeUserCopy,
+  exportLintRules,
 } from './persona/index.js'
+import { resolveBudget, BUDGET, TOTAL_MAX } from './persona/budget.js'
 
 const PREFIX = '/api/bili-fenshen/persona'
 /** 本模块拥有的全部路径（index.js 的 ROUTE_PATHS 直接展开它，注册 exact 路由用） */
@@ -147,14 +149,14 @@ export function createPersonaRoutes(deps) {
           versions: listVersions().slice(0, 20).map((v) => ({ name: v.name, mtime: v.mtime })),
           // W1-3：预算面板也读卡（`card.render.budget` 优先，缺省回落 budget.js），否则"卡改了面板不变"
           budget: {
-            blocks: loaded.card ? { ...resolveBudget(loaded.card) } : { core: 1500, lore: 300, state: 500, samples: 450, tail: 250 },
-            totalMax: 3000,
+            blocks: loaded.card ? { ...resolveBudget(loaded.card) } : { ...BUDGET },
+            totalMax: TOTAL_MAX,
           },
         })
       } catch (e) { return sendJson(res, 500, { ok: false, error: String(e?.message ?? e) }) }
     }
     if (req.method === 'GET' && path === '/api/bili-fenshen/persona/preview') {
-      try { return sendJson(res, 200, previewPersona({ events: readLedger() })) }
+      try { return sendJson(res, 200, previewPersona({ cfg: effCfg(), events: readLedger() })) }
       catch (e) { return sendJson(res, 500, { ok: false, error: String(e?.message ?? e) }) }
     }
     // ── W5-3 服务端两个端点（体检 / 换卡对比）──
@@ -306,6 +308,7 @@ export function createPersonaRoutes(deps) {
         // W2-2 收尾：保存卡会**顺带重导** lint-rules.json（§6.3「卡一改就重导」）。
         // 规则写失败绝不能拖垮保存，但必须留痕 —— 否则规则坏了是静默放行，没人知道。
         if (out.lintRules && out.lintRules.ok === false) log(`⚠️ 质量门规则重导失败（卡已保存，Python 侧仍用旧规则）：${out.lintRules.error}`)
+        else if (out.lintRules?.warnings?.length) log(`⚠️ 质量门规则告警：${out.lintRules.warnings.map((w) => w.msg).join('；')}`)
         return sendJson(res, 200, {
           ok: true, warnings: out.warnings || [], snapshot: out.snapshot || '', active: readActive(),
           lintRules: out.lintRules || null,
@@ -331,8 +334,13 @@ export function createPersonaRoutes(deps) {
           return sendJson(res, 400, { ok: false, error: `没有这个预设：${id}` })
         }
         writeActive({ mode: 'preset', presetId: id })
+        // P0-5：切换预设后必须重导 lint-rules.json。旧实现只改 active，Python 继续拿上
+        // 一张卡的禁用词/红线跑质量门——"卡换了、门没换"。重导失败不影响切换，但要留痕。
+        const lintRules = exportLintRules({ card: loadCard().card, bank: loadBank() })
+        if (lintRules.ok === false) log(`⚠️ 质量门规则重导失败（已切换预设 ${id}，Python 侧仍用旧规则）：${lintRules.error}`)
+        else if (lintRules.warnings?.length) log(`⚠️ 质量门规则告警：${lintRules.warnings.map((w) => w.msg).join('；')}`)
         log(`人设已切换为预设 ${id}（操作台）`)
-        return sendJson(res, 200, { ok: true, active: readActive(), health: personaHealth({ cfg: effCfg() }) })
+        return sendJson(res, 200, { ok: true, active: readActive(), health: personaHealth({ cfg: effCfg() }), lintRules })
       } catch (e) { return sendJson(res, 500, { ok: false, error: String(e?.message ?? e) }) }
     }
 

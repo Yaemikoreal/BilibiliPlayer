@@ -210,6 +210,14 @@ test('buildLintRules：判据 / 上限 / 52k 基线 / active 语料全部由 JS 
   assert.equal(buildLintRules({ card: whale, mode: 'blok' }).mode, 'warn', '坏档位降级 warn，不擅自拦')
 })
 
+test('P0-5：未知 lexicon 显式告警，不再静默跳过', () => {
+  const card = JSON.parse(JSON.stringify(whale))
+  card.redlines = [{ ...(card.redlines?.[0] || {}), lexicon: 'policy:does-not-exist' }]
+  const rules = buildLintRules({ card })
+  assert.equal(rules.checks.some((c) => String(c.code).startsWith('L6:')), false, '未知词表不产出拦截规则')
+  assert.ok(rules.warnings.some((w) => /policy:does-not-exist/.test(w.msg)), JSON.stringify(rules.warnings))
+})
+
 test('lintComment 从 rules 读场域上限（不硬编第二份）', () => {
   const rules = buildLintRules({ card: whale })
   rules.limits.reply = 10

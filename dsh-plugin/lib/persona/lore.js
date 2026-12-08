@@ -42,12 +42,16 @@ export const resolveLoreIndex = (card, state = {}, now = new Date(), { includeDi
  * @param {{maxItems?: number}} opts
  */
 export const renderLoreIndex = (entries, { maxItems = 8, dir = 'persona/lore' } = {}) => {
-  const list = (entries || []).slice(0, maxItems)
-  if (!list.length) return ''
-  const fresh = list.filter((e) => !e.usedToday)
-  const used = list.filter((e) => e.usedToday)
+  const all = entries || []
+  // P0-3：先分新鲜度再切片。旧实现 `slice(0, maxItems)` 在前，前 N 条里只要有用过的，
+  // 后面的新条目就永远进不了 P2（growth 允许 9–12 条，等于白存）。
+  const fresh = all.filter((e) => !e.usedToday)
+  const used = all.filter((e) => e.usedToday)
+  const list = fresh.slice(0, maxItems)
+  if (!list.length && !used.length) return ''
   const lines = []
-  for (const e of fresh) lines.push(`${e.id} · ${e.keys.slice(0, 4).join('/')} · ${e.oneLine}`)
+  for (const e of list) lines.push(`${e.id} · ${e.keys.slice(0, 4).join('/')} · ${e.oneLine}`)
+  // 用过的条目只占一行摘要，不占 maxItems 的正文行位——它们今天本来就不再展开。
   if (used.length) lines.push(`今天用过了：${used.map((e) => e.id).join('、')}`)
   // W6-1：正文改由 MCP 工具按需取（`bili_persona_lore(keyword=…)`），不再让模型自己 read 文件。
   // 这样"先看到标题/热评才知道该用哪条"发生在**生成期**，且正文不占 argv 24k 硬线。

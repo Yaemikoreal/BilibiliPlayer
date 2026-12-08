@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { compilePersona, buildCore, buildTail, buildState } from '../lib/persona/compile.js'
 import { BUDGET, TOTAL_MAX } from '../lib/persona/budget.js'
+import { resolveLoreIndex, renderLoreIndex } from '../lib/persona/lore.js'
 import { deriveState } from '../lib/persona/state.js'
 import { smokeCard } from './fixtures/persona/smoke-card.js'
 
@@ -47,6 +48,23 @@ test('P5 最后一公里：3 行约束 + behaviorStyle 1 行，只给分类不�
   for (const s of card.voice.samples.good) {
     assert.ok(!tail.includes(s.text), `尾注不该出现示例句：${s.text}`)
   }
+})
+
+test('P0-3：lore 先分新鲜度再切片；used 只记真正注入的新鲜条目', () => {
+  const card = smokeCard()
+  const now = new Date(2026, 9, 26, 15, 0)
+  card.loreIndex = Array.from({ length: 11 }, (_, i) => ({ id: `l${i}`, keys: ['关键词'], oneLine: `第 ${i} 条摘要` }))
+  const iso = now.toISOString()
+  const state = deriveState({ events: [], card, now, persisted: { loreUsed: { l0: iso, l1: iso } } })
+  const entries = resolveLoreIndex(card, state, now)
+  const idx = renderLoreIndex(entries, { maxItems: 8 })
+  assert.match(idx, /l2 · /, '前两条用过后，第 3 条新鲜索引必须能进 P2')
+  assert.doesNotMatch(idx, /l10 · /, '新鲜索引仍按 maxItems 截断')
+  assert.match(idx, /今天用过了：l0、l1/)
+
+  const out = compilePersona(card, { state, bank: null, roundId: 'P0-3', now })
+  assert.deepEqual(out.used.loreIds, ['l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8', 'l9'],
+    '冷却表只记真正摆上台面的新鲜条目，不能把用过的再记一遍')
 })
 
 test('P3 今日状态：凌晨压到 40 字；有欠账行；有沉默退避', () => {

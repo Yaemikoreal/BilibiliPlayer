@@ -497,7 +497,7 @@
   ],
   "render": {
     "budget": {
-      "core": 1500,
+      "core": 1560,
       "lore": 450,
       "state": 500,
       "samples": 450,

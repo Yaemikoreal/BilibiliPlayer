@@ -288,6 +288,7 @@ export const compilePersona = (card = {}, ctx = {}) => {
   const {
     state = {}, bank = null, roundId = 'round', modeMax = 100, modes = null,
     budget = null, degrade = [], loreDir = 'persona/lore', memoryText = '', selfCorrect = '',
+    now = new Date(),
   } = ctx
   const notes = []
   const actions = Array.isArray(degrade) ? degradesOnly(degrade) : []
@@ -304,7 +305,7 @@ export const compilePersona = (card = {}, ctx = {}) => {
   const targetForm = owed[0] || (state?.recent?.forms5?.length ? '' : 'reaction')
 
   // P2 见闻索引（正文按需读，这里只放索引 + 绝对路径提示）
-  const loreEntries = resolveLoreIndex(card, state)
+  const loreEntries = resolveLoreIndex(card, state, now)
   const loreMax = has('lore:shrink') ? 5 : 8
   const loreText = renderLoreIndex(loreEntries, { dir: loreDir, maxItems: loreMax })
   const loreBlock = fitBlock('lore', has('lore:drop') ? '' : loreText, effBudget)
@@ -319,6 +320,7 @@ export const compilePersona = (card = {}, ctx = {}) => {
       seed: `${roundId}:${targetForm}`,
       count: sampleCount,
       usedToday: state?.expressionUsed || {},
+      now,
     })
     p4 = renderExpression(picked)
     for (const e of picked) if (e?.id) usedExpressionIds.push(e.id)
@@ -361,8 +363,9 @@ export const compilePersona = (card = {}, ctx = {}) => {
   const used = {
     loreIds: has('lore:drop')
       ? []
-      // 只记**真正摆出来的那几条里**还没用过的（索引被截断时，后面的本来就没注入）
-      : loreEntries.slice(0, loreMax).filter((e) => !e.usedToday).map((e) => e.id),
+      // P0-3：先分新鲜度再切片（与 renderLoreIndex 同一口径）。
+      // 旧实现先 slice(0,8) 再 filter，前 8 条里只要有用过的，后面的新条目就永远进不了 P2。
+      : loreEntries.filter((e) => !e.usedToday).slice(0, loreMax).map((e) => e.id),
     // 只记**实际注入**的 canon（已按冷却表过滤），否则今天讲过的会被重复记一遍
     canonKeys: pickCanon(card, state).map((c) => c.when),
     expressionIds: usedExpressionIds,

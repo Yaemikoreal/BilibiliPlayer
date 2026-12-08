@@ -41,6 +41,31 @@ test('seed 库旧条目渲染：与改动前逐字节一致（没有 situation/s
   }
 })
 
+test('冷却按本地日恢复：昨天用过今天可选，今天用过才排除（P0-2）', () => {
+  const bank = normalizeBank({
+    buckets: {
+      reaction: [
+        { text: '条目甲', status: 'active' },
+        { text: '条目乙', status: 'active' },
+      ],
+    },
+  })
+  const [a, b] = bank.buckets.reaction.map((e) => e.id)
+  const now = new Date(2026, 11, 8, 12, 0, 0) // 本地 2026-12-08
+  const yesterday = new Date(2026, 11, 7, 23, 0, 0).toISOString()
+  const today = new Date(2026, 11, 8, 9, 0, 0).toISOString()
+
+  const old = pickExpression(bank, { form: 'reaction', count: 5, usedToday: { [a]: yesterday }, now })
+  assert.ok(old.some((e) => e.id === a), '昨天用过的条目今天应恢复可选')
+
+  const fresh = pickExpression(bank, { form: 'reaction', count: 5, usedToday: { [a]: today }, now })
+  assert.ok(!fresh.some((e) => e.id === a), '今天用过的条目今天应排除')
+  assert.ok(fresh.some((e) => e.id === b), '未用过的条目仍可选')
+
+  const legacyBool = pickExpression(bank, { form: 'reaction', count: 5, usedToday: { [a]: true }, now })
+  assert.ok(!legacyBool.some((e) => e.id === a), '旧布尔冷却表仍应生效')
+})
+
 test('结构升级渲染：situation+style 齐全 ⇒「当 S 时，可以 X」；「当/时/可以」前缀容错', () => {
   const text = renderExpression([
     { text: '难绷', situation: '看到离谱操作', style: '发一句短感叹' },

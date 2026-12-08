@@ -63,6 +63,46 @@ export const presetRefOf = (raw) => {
 const legacyRoots = () => [PLUGIN_ROOT, homeDir(), join(homeDir(), 'persona')]
 
 /**
+ * 一轮人设的**共同输入**（生产与预览必须一致，P0-7）。
+ *
+ * 旧 previewPersona 只传了 state + bank，漏了 memory / selfCorrect / 绝对 loreDir /
+ * 14 天体检窗口；控制台却标注「真正注入」——预览与线上看到的是两份东西。
+ * 这里把取数编排收成一份，resolvePersona 与 previewPersona 都只调它。
+ */
+const buildRoundInputs = ({ cfg = {}, events = [], now = new Date(), card, act }) => {
+  const persisted = loadState()
+  const state = deriveState({ events, card, now, persisted })
+  const bank = loadBank(act)
+  // 见闻索引里的"去读"路径必须是真实绝对路径（preset 模式指向插件包内）
+  const loreDir = join(assetDir(act), 'lore')
+  const keywords = Array.isArray(cfg?.keywords) ? cfg.keywords : []
+  const mem = buildMemory({ events, now, max: MEMORY_C2_ENTRIES })
+  const relevant = filterMemoryRelevant(mem.entries, { keywords })
+  const memoryPicked = relevant.length
+    ? relevant
+    : (keywords.length ? mem.entries.slice(0, 1) : mem.entries)
+  const memoryText = renderMemory(memoryPicked, { max: MEMORY_C2_ENTRIES, maxChars: MEMORY_C2_CHARS })
+  // W7-3：用账本里已有的发声事件体检（含本轮的会自己夸自己），超阈值就在这轮补一句动作。
+  // 生产与预览共用同一个窗口（14 天 / 近 20 条），别再各写一套。
+  const checkup = buildCheckup({ events, now, windowDays: 14, limit: 20, card })
+  const selfCorrect = selfCorrectFromCheckup(checkup)
+  return {
+    state,
+    bank,
+    loreDir,
+    memoryText,
+    selfCorrect,
+    memory: {
+      injected: memoryPicked.map((e) => ({ id: e.id, title: e.title, importance: e.importance, decayed: e.decayed })),
+      pool: mem.pool,
+      relevant: relevant.length,
+      fallbackToRecent: !relevant.length && mem.entries.length > 0 && keywords.length > 0,
+    },
+    checkup,
+  }
+}
+
+/**
  * 解析本轮人设。
  * @param {object} opts
  * @param {object} [opts.cfg] 插件配置（只看 personaPrompt）
@@ -112,28 +152,10 @@ export const resolvePersona = ({ cfg = {}, events = [], roundId = 'round', now =
     }
   }
 
-  const persisted = loadState()
-  const state = deriveState({ events, card, now, persisted })
-  const bank = loadBank(act)
-  // 见闻索引里的"去读"路径必须是真实绝对路径（preset 模式指向插件包内）
-  const loreDir = join(assetDir(act), 'lore')
+  const round = buildRoundInputs({ cfg, events, now, card, act })
+  const { state, bank, loreDir, memoryText, selfCorrect, memory, checkup } = round
   // 场域字数：生产链路读卡（W1-2）；显式传对象则直接生效；null 保持旧口径
   const effModes = modes === 'card' ? resolveModes(card) : modes
-  // W7-1 记忆：账本聚合成"记得的事"，按相关性 + 7 天半衰期取 ≤2 条 ≤300 字（C2 通道）。
-  //   相关性纪律（§8.4「与当前 UP/关键词相关时才注入」）：命中关键词 ⇒ 最多 2 条；
-  //   一个都没命中时**只带最近 1 条**——不是放宽门槛，而是保住"讲过的别再讲"这条防重复底线；
-  //   没配关键词（无处可过滤）⇒ 正常取 2 条。
-  const keywords = Array.isArray(cfg?.keywords) ? cfg.keywords : []
-  const mem = buildMemory({ events, now, max: MEMORY_C2_ENTRIES })
-  const relevant = filterMemoryRelevant(mem.entries, { keywords })
-  const memoryPicked = relevant.length
-    ? relevant
-    : (keywords.length ? mem.entries.slice(0, 1) : mem.entries)
-  const memoryText = renderMemory(memoryPicked, { max: MEMORY_C2_ENTRIES, maxChars: MEMORY_C2_CHARS })
-  // W7-3 体检自纠：用**上一轮之前**的发声事件体检（含本轮的会自己夸自己），超阈值就在这轮补一句动作。
-  // 数据不足（n<5）时 checkup 自己会返回 ok，这里天然不会注入。
-  const checkup = buildCheckup({ events, now, windowDays: 14, limit: 20, card })
-  const selfCorrect = selfCorrectFromCheckup(checkup)
   // 编译器细节全在 layers.js（W1-0）：这里只取数 → 调纯函数
   const layer = buildLayers({ card, state, bank, now, modes: effModes, degrade, roundId, loreDir, memoryText, selfCorrect })
 
@@ -147,12 +169,7 @@ export const resolvePersona = ({ cfg = {}, events = [], roundId = 'round', now =
     // W1-0 / W1-5：给 W6 的每步通道结构 + 本轮实际执行的降级动作（W2-1 写 persona-inject.degraded）
     c3Hints: layer.c3Hints, degraded: layer.degraded, modes: effModes || null,
     // W7-1：本轮记忆（谁进了 prompt / 池子多大），给归因与"为什么这轮没说"的可解释性用
-    memory: {
-      injected: memoryPicked.map((e) => ({ id: e.id, title: e.title, importance: e.importance, decayed: e.decayed })),
-      pool: mem.pool,
-      relevant: relevant.length,
-      fallbackToRecent: !relevant.length && mem.entries.length > 0 && keywords.length > 0,
-    },
+    memory,
     // W7-3：本轮体检结论与自纠（level==='ok' 时 selfCorrect 为空串）
     checkup: {
       level: checkup.verdict?.level || 'ok',
@@ -168,26 +185,35 @@ export const resolvePersona = ({ cfg = {}, events = [], roundId = 'round', now =
  * 控制台预览：给定卡（缺省=生效卡）编译一次，返回文本与预算统计。
  * 不落盘、不注入、不发布。
  *
+ * P0-7：预览与生产必须共用**同一份输入编排**（`buildRoundInputs`）与**同一个渲染函数**
+ * （`buildLayers`）。旧实现漏了 memory / selfCorrect / 绝对 loreDir，控制台却写「真正注入」。
+ * `text` 仍保留旧的可读块标题（兼容控制台），`before` / `after` 是与生产逐字节一致的注入段。
+ *
  * W1-2：预览默认走**和生产同一份场域字数**（读卡 voice.modes），消除"预览≠实际"；
  * 想回到旧口径看单一 modeMax 时传 `modes: null`。
  */
-export const previewPersona = ({ card = null, events = [], roundId = 'preview', now = new Date(), modeMax = 100, modes = 'card', degrade = [] } = {}) => {
-  const act = readActive()
+export const previewPersona = ({ card = null, cfg = {}, events = [], roundId = 'preview', now = new Date(), modeMax = 100, modes = 'card', degrade = [], active = null } = {}) => {
+  const act = active || readActive()
   const picked = card || loadCard(act).card
   if (!picked) return { ok: false, error: '没有可预览的人设卡', text: '', stats: null }
-  const state = deriveState({ events, card: picked, now, persisted: loadState() })
-  const bank = loadBank(act)
+  const round = buildRoundInputs({ cfg, events, now, card: picked, act })
   const effModes = modes === 'card' ? resolveModes(picked) : modes
-  const layer = buildLayers({ card: picked, state, bank, now, modes: effModes, degrade, roundId })
+  const layer = buildLayers({
+    card: picked, state: round.state, bank: round.bank, now, modes: effModes, degrade, roundId,
+    loreDir: round.loreDir, memoryText: round.memoryText, selfCorrect: round.selfCorrect,
+  })
   const compiled = { text: renderPersonaText(layer.blocks), stats: layer.stats, notes: layer.notes }
   const l0 = l0Checks(picked, { text: injectedText(picked) })
   const v = validateCard(picked)
   return {
     ok: true,
     text: compiled.text,
+    // 与 resolvePersona 返回的 before/after 同源：控制台「真正注入」应展示这两段，而不是 text 的展示标题。
+    before: layer.c1,
+    after: layer.c2,
     stats: compiled.stats,
     notes: compiled.notes,
-    state,
+    state: round.state,
     l0,
     errors: v.errors,
     warnings: v.warnings,
@@ -197,6 +223,15 @@ export const previewPersona = ({ card = null, events = [], roundId = 'preview', 
     budget: layer.budget,
     c3Hints: layer.c3Hints,
     degraded: layer.degraded,
+    // 与生产同源的记忆/体检输入（可解释性用；text 里已包含其渲染结果）
+    memory: round.memory,
+    checkup: {
+      level: round.checkup.verdict?.level || 'ok',
+      n: round.checkup.n,
+      reasons: round.checkup.verdict?.reasons || [],
+      selfCorrect: round.selfCorrect,
+      summary: describeCheckup(round.checkup),
+    },
   }
 }
 
@@ -247,7 +282,7 @@ export const exportLintRules = ({ card = null, bank = null, mode = '' } = {}) =>
       try { unlinkSync(tmp) } catch { /* tmp 没写出来 / 删不掉都不影响结果 */ }
       throw e
     }
-    return { ok: true, path: file, mode: rules.mode, version, written: true }
+    return { ok: true, path: file, mode: rules.mode, version, written: true, warnings: rules.warnings || [] }
   } catch (e) {
     return {
       ok: false, path: file, mode: picked, version: LINT_SPEC, written: false,

@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, existsSync } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { TOTAL_MAX } from '../lib/persona/budget.js'
 
 const HOME = mkdtempSync(join(tmpdir(), 'bf-persona-home-'))
 process.env.BILI_FENSHEN_HOME = HOME
@@ -96,7 +97,7 @@ test('卡模式：before 含身份与标签，after 含状态/手感/尾注', ()
   assert.match(r.before, /你的生活/)
   assert.match(r.after, /你这会儿的状态/)
   assert.match(r.after, /写之前，最后看几行/)
-  assert.ok(r.stats.total <= 3000)
+  assert.ok(r.stats.total <= TOTAL_MAX)
 })
 
 test('卡模式：预设不存在 ⇒ missing 且不把路径当人设', () => {
@@ -137,6 +138,25 @@ test('健康度：卡模式能报出版本与字符数', () => {
   const h = personaHealth({ cfg: {} })
   assert.equal(h.mode, 'card')
   assert.match(h.detail, /@2\.0\.1/)
+})
+
+test('预览=生产：同源输入下 before/after/stats 与 resolvePersona 一致（P0-7）', () => {
+  const now = new Date(2026, 9, 26, 15, 0)
+  const events = Array.from({ length: 6 }, (_, i) => ({
+    t: new Date(now.getTime() - (6 - i) * 60_000).toISOString(),
+    type: 'comment',
+    bvid: 'BV1Preview0001',
+    text: i % 2 ? '这条太强了' : '我的猫也这样[doge]',
+  }))
+  const cfg = { keywords: ['猫'] }
+  const live = resolvePersona({ cfg, events, now, roundId: 'P0-7', modes: 'card' })
+  const preview = previewPersona({ cfg, events, now, roundId: 'P0-7', modes: 'card' })
+  assert.equal(preview.ok, true)
+  assert.equal(preview.before, live.before, 'C1 必须与生产逐字节一致')
+  assert.equal(preview.after, live.after, 'C2 必须与生产逐字节一致')
+  assert.equal(preview.stats.total, live.stats.total)
+  assert.deepEqual(preview.memory, live.memory, '预览必须看到同一份记忆输入')
+  assert.equal(preview.checkup.selfCorrect, live.checkup.selfCorrect, '预览必须看到同一份体检自纠')
 })
 
 test('prompt 预算守卫：ok / warn / over 三档', () => {

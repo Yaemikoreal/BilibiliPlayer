@@ -17,7 +17,7 @@ process.env.BILI_FENSHEN_HOME = HOME
 
 const { compilePersona, buildState, buildTail } = await import('../lib/persona/compile.js')
 const { buildLayers, resolvePosition } = await import('../lib/persona/layers.js')
-const { resolveBudget, resolveModes, effectiveModes, degradationPlan, BUDGET } = await import('../lib/persona/budget.js')
+const { resolveBudget, resolveModes, effectiveModes, degradationPlan, BUDGET, TOTAL_MAX } = await import('../lib/persona/budget.js')
 const { deriveState } = await import('../lib/persona/state.js')
 const { smokeCard } = await import('./fixtures/persona/smoke-card.js')
 const { resolvePersona, previewPersona } = await import('../lib/persona/index.js')
@@ -75,7 +75,7 @@ test('setStats：五块体量 + 总长（与旧 summarize 口径一致）', () =
   const layer = buildLayers({ card: whaleCard(), state: stateAt(whaleCard()), bank: null, roundId: 'R1' })
   assert.equal(layer.stats.per.length, 5)
   assert.equal(layer.stats.total, layer.stats.per.reduce((n, b) => n + b.len, 0))
-  assert.equal(layer.stats.totalMax, 3000)
+  assert.equal(layer.stats.totalMax, TOTAL_MAX)
 })
 
 /* ───────────────────────── W1-2：场域字数 ───────────────────────── */
@@ -145,7 +145,7 @@ test('预算：读卡优先，缺项回落 budget.js 缺省；内置卡显式覆
   assert.deepEqual({ ...resolveBudget(smokeCard()) }, { ...BUDGET })
   // v3「大肥鱼」卡：见闻从 3 条扩到 7 条，还要留下「调 bili_persona_lore 取正文」那行提示，
   // lore 预算显式提到 450（缺省仍是 300；其它块不变）。见 whale.card.json 的 render.budget。
-  assert.deepEqual({ ...resolveBudget(whaleCard()) }, { ...BUDGET, lore: 450 })
+  assert.deepEqual({ ...resolveBudget(whaleCard()) }, { ...BUDGET, core: 1560, lore: 450 })
   const custom = smokeCard()
   custom.render.budget = { ...custom.render.budget, core: 120 }
   const eff = resolveBudget(custom)

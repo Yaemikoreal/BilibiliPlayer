@@ -15,11 +15,18 @@
  */
 import { fitText } from './text.js'
 
-/** 五块预算（字符）。合计 3,000，见设计 §6.1。 */
+/** 五块预算（字符）。缺省合计 3,000；卡可显式覆盖，但合计必须 ≤ TOTAL_MAX。 */
 export const BUDGET = Object.freeze({ core: 1500, lore: 300, state: 500, samples: 450, tail: 250 })
 
-/** 人设编译结果总上限（字符）。 */
-export const TOTAL_MAX = 3000
+/**
+ * 人设编译结果总上限（字符）。
+ *
+ * P0-1：旧值 3000 与 whale 卡显式预算（core 1500 + lore 450 + state 500 + samples 450 + tail 250）
+ * 合计 3150 冲突——`fitText` 会按优先级整行丢掉核心块末尾的 canon，属于静默截断。
+ * 现在把总上限提到 3250（whale 实际预算合计 3210，留 40 字余量），并在 `validateCard`
+ * 里强制校验「五块合计 ≤ TOTAL_MAX」，让超限在保存卡时就报错，而不是运行时悄悄丢行。
+ */
+export const TOTAL_MAX = 3250
 
 /** 整轮 prompt 软线：超过它就开始降级（砍见闻索引 / 示例减半）。 */
 export const PROMPT_SOFT_MAX = 20000

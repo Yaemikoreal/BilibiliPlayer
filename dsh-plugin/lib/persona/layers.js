@@ -69,7 +69,7 @@ export const buildLayers = ({
 } = {}) => {
   const position = resolvePosition(card)
   const effBudget = budget || resolveBudget(card)
-  const compiled = compilePersona(card, { state, bank, roundId, modes, budget: effBudget, degrade, loreDir, memoryText, selfCorrect })
+  const compiled = compilePersona(card, { state, bank, now, roundId, modes, budget: effBudget, degrade, loreDir, memoryText, selfCorrect })
   const tag = `${card.id}@${card.version}`
   const titleOf = (k) => LAYER_TITLES[k](tag)
   const textOf = (k) => compiled.blocks?.[k]?.text || ''

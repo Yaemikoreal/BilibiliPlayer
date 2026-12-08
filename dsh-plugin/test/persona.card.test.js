@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { SPEC, validateCard, l0Checks, migrateLegacyMarkdown, injectedText } from '../lib/persona/card.js'
+import { BUDGET, TOTAL_MAX } from '../lib/persona/budget.js'
 import { PRESETS_DIR } from '../lib/persona/store.js'
 import { smokeCard } from './fixtures/persona/smoke-card.js'
 
@@ -141,6 +142,17 @@ test('口径一致性：L0 认作已注入的单值字段，片段必须真出�
   assert.ok(wtext.includes(`低频词可用但少用：${whaleCard.voice.jargon.allow.join('、')}`), 'voice.jargon.allow 没进 P1')
   assert.ok(wtext.includes(`别误解成：${whaleCard.stance[0].misread}`), 'stance[0].misread 没进 P1 立场括号')
   assert.ok(wtext.includes(whaleCard.behaviorStyle.interestFirst), 'behaviorStyle 没进 P5 尾注')
+})
+
+test('schema：render.budget 五块合计超过 TOTAL_MAX 必须拒绝（P0-1 不静默截断）', () => {
+  const card = smokeCard()
+  card.render = { ...(card.render || {}), budget: { ...BUDGET, core: TOTAL_MAX } }
+  const v = validateCard(card)
+  assert.equal(v.ok, false)
+  assert.ok(v.errors.some((e) => e.path === 'render.budget'), JSON.stringify(v.errors))
+  // 把 core 收回后必须能过：不是禁掉预算编辑，只禁「合计超总上限」
+  card.render.budget.core = 1500
+  assert.deepEqual(validateCard(card).errors, [])
 })
 
 test('迁移器：能拆 v1 markdown，且未识别段落进 creatorNotes + 标 needsReview', () => {

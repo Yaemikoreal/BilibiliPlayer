@@ -2930,6 +2930,9 @@ def _persona_lore_match(keyword, card, state=None, assets_dir=None, now=None) ->
         for order, entry in enumerate(card["loreIndex"]):
             if not isinstance(entry, dict):
                 continue
+            # P0-3：C3 与 JS 的 P2 同一口径——disabled 的见闻正文不再被读到。
+            if entry.get("disabled") is True:
+                continue
             lore_id = str(entry.get("id") or "").strip()
             if not lore_id:
                 continue

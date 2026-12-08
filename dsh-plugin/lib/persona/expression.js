@@ -18,6 +18,7 @@
  *   - 写入闸门字段 `count` / `checked` / `aiReviewed` 在这里归一，闸门逻辑在 growth.js。
  */
 import { jaccard, charLen, hash32 } from './text.js'
+import { usedToday as usedOn } from './state.js'
 
 export const BANK_SPEC = 'bili-fenshen.expression-bank/v1'
 export const BUCKETS = ['reaction', 'question', 'experience', 'meme', 'detail', 'rant']
@@ -108,13 +109,15 @@ export const activeTexts = (bank) =>
     .map((e) => e.text))
 
 /**
- * 抽样本：按 (1/(1+heat)) 加权、排除今天用过的。
- * 用 seed 做确定性排序，避免每轮都抽到同样 3 条（"越用越旧"）。
- * count 加权（§8.3-3）：观察次数多的条目权重略高；旧条目 count 缺省 1，
- * 与改动前 `1/(1+heat)` 的排序完全一致（同一常数因子不改变顺序）——seed 抽样结果不变。
+ * 抽样本：按 (1/(1+heat)) 加权、排除**今天**用过的。
+ *
+ * P0-2：以前 `usedToday[e.id]` 只做 truthy 判断，冷却表里存的是 ISO 时间戳 ⇒
+ * 只要用过一次就永久排除，跨日也不恢复（直到整桶耗尽才回退全量）。
+ * 现在统一走 state.js 的 `usedToday(map, id, now)`：按**本地日**判定，跨日自动恢复。
+ * `now` 默认取当前时间；编译链路会显式传入同一轮的 now，保证可复现。
  */
-export const pickExpression = (bank, { form = 'reaction', seed = 'seed', count = 4, usedToday = {} } = {}) => {
-  const list = activeOf(bank, form).filter((e) => !usedToday?.[e.id])
+export const pickExpression = (bank, { form = 'reaction', seed = 'seed', count = 4, usedToday: used = {}, now = new Date() } = {}) => {
+  const list = activeOf(bank, form).filter((e) => !usedOn(used, e.id, now))
   const fallback = activeOf(bank, form)
   const pool = list.length ? list : fallback
   if (!pool.length) return []

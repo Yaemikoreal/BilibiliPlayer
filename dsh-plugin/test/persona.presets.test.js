@@ -39,6 +39,24 @@ test('三张预设卡：编译后不超总预算，且 creatorNotes 不泄漏', 
   }
 })
 
+test('whale 空账本：6 条 canon 与尾注全部行都进 prompt（P0-1）', { skip: !hasPresets() && '尚无预设卡' }, () => {
+  const card = JSON.parse(readFileSync(join(PRESETS_DIR, 'whale.card.json'), 'utf8'))
+  const state = deriveState({ events: [], card, now: new Date(2026, 9, 26, 15, 0) })
+  const out = compilePersona(card, { state, bank: null, roundId: 'P0-1' })
+  assert.equal(out.blocks.core.over, false, '空账本下 core 不应再触发整行裁剪')
+  for (const c of card.canon) {
+    assert.ok(out.blocks.core.text.includes(c.say), `canon 被静默截断：${c.when}`)
+  }
+  const tail = out.blocks.tail.text
+  for (const frag of ['1) 别收在判断上', '2) 第一句单独拿出来', '3) 红线：', '4) 兴趣优先', '5) 剧场分层']) {
+    assert.ok(tail.includes(frag), `尾注行被静默截断：${frag}`)
+  }
+  // 卡的显式预算合计必须落在总上限内（validateCard 已经拦，但这里锁住 whale 的实际值）
+  const budget = card.render?.budget || {}
+  const sum = Object.values(budget).reduce((a, b) => a + Number(b || 0), 0)
+  assert.ok(sum > 0 && sum <= TOTAL_MAX, `whale 预算合计 ${sum} > ${TOTAL_MAX}`)
+})
+
 test('预设卡的红线都带正向替代（instead），且不是又一句"不要"', { skip: !hasPresets() && '尚无预设卡' }, () => {
   for (const { file, card } of cards()) {
     for (const r of card.redlines || []) {

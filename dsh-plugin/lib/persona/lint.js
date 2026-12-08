@@ -166,6 +166,26 @@ const avoidChecks = (card) => {
 }
 
 /**
+ * 未知 lexicon 显式告警（P0-5）：卡里写了 `lexicon:"policy:xxx"` 但代码没有这份词表时，
+ * 旧实现静默跳过——质量门看起来在跑，实际这条红线从未被拦。现在把告警写进规则文件，
+ * 保存卡/切换预设时控制台也会留一行日志。
+ */
+const lexiconWarnings = (card) => {
+  const out = []
+  for (const [i, r] of (Array.isArray(card?.redlines) ? card.redlines : []).entries()) {
+    if (!r || typeof r !== 'object') continue
+    const lex = String(r.lexicon ?? '').trim()
+    if (lex && !REDLINE_LEXICONS[lex]) {
+      out.push({
+        path: `redlines[${i}].lexicon`,
+        msg: `未知 lexicon「${lex}」：这条红线不会被质量门拦截（可用：${Object.keys(REDLINE_LEXICONS).join(' / ')}）`,
+      })
+    }
+  }
+  return out
+}
+
+/**
  * 把"当前卡 + 247 基线 + 场域上限"整理成声明式规则。
  * 导出的 JSON 就是它的序列化；`lintComment()` 不传 rules 时也用它现场生成。
  *
@@ -281,6 +301,7 @@ export const buildLintRules = ({ card = null, bank = null, mode = DEFAULT_ROLLOU
     venues: cardVenues,
     baseline: { ...base },
     checks,
+    warnings: lexiconWarnings(c),
     bank: { count: active.length, active },
   }
 }

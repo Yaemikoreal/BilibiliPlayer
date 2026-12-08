@@ -191,6 +191,9 @@ export const recordUsage = (state, { loreIds = [], canonKeys = [], expressionIds
  */
 export const usedToday = (map, id, now = new Date()) => {
   const at = map?.[id]
+  // 兼容旧调用方把冷却表写成布尔值（`{id:true}`）：true 就是"今天用过"。
+  // 新写入一律是时间戳（lore/expression）或本地日（canon），都能按日期恢复。
+  if (at === true) return true
   if (typeof at !== 'string' || !at) return false
   // 已经是 YYYY-MM-DD（canon 口径）就直接比；带时间的按本地日折算
   const day = /^\d{4}-\d{2}-\d{2}$/.test(at) ? at : dayKeyOf(new Date(at))

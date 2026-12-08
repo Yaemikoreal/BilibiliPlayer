@@ -93,6 +93,16 @@ const scenarios = () => ({
     { name: 'no-word-boundary', keyword: 'concatenate the strings', card: card([INDEX.asciiCat]), assets: assetsMain },
     { name: 'cn-substring-sentence', keyword: '我最近老是熬夜刷视频', card: card([INDEX.nightOwl]), assets: assetsMain },
     {
+      name: 'disabled-skipped',
+      keyword: '熬夜',
+      // P0-3：disabled 的条目必须被整个跳过（正文不读、不占 total），同关键词的启用条目照常命中
+      card: card([
+        { id: 'night-owl', keys: ['熬夜'], oneLine: '已停用的见闻', disabled: true },
+        INDEX.nightOwl2,
+      ]),
+      assets: assetsMain,
+    },
+    {
       name: 'rank-by-hit-count',
       keyword: '熬夜通宵到天亮',
       card: card([INDEX.nightOwl, INDEX.nightOwl2]),
@@ -301,6 +311,16 @@ test('W6-1 中文子串：关键词「我最近老是熬夜刷视频」命中 ke
   const r = matchOf('cn-substring-sentence')
   assert.equal(r.ok, true)
   assert.equal(r.matched[0]?.id, 'night-owl', JSON.stringify(r))
+})
+
+test('P0-3 disabled 见闻：整条跳过，不读正文、不占 total（与 JS 的 P2 同口径）', (t) => {
+  if (!needPython(t)) return
+  const r = matchOf('disabled-skipped')
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.equal(r.total, 1, 'disabled 条目不该被算进命中总数')
+  assert.equal(r.matched.length, 1)
+  assert.equal(r.matched[0].id, 'night-owl-2', '命中的只能是启用条目')
+  assert.ok(!r.matched.some((m) => m.id === 'night-owl'), 'disabled 条目正文绝不能返回')
 })
 
 /* ───────────────────────── 4. 排序：直命中 > 冷却未用 > 索引顺序 ───────────────────────── */

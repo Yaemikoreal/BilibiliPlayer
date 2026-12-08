@@ -8,7 +8,7 @@
  * 这些都能纯字符串判定，所以放 L0（保存/CI 时跑，零运行时成本），不交给模型自觉。
  */
 import { jaccard, sentences, stripEmoji } from './text.js'
-import { BUDGET, RENDER_POSITIONS } from './budget.js'
+import { BUDGET, TOTAL_MAX, RENDER_POSITIONS } from './budget.js'
 
 export const SPEC = 'bili-fenshen.persona/v2'
 export const FORMS = ['reaction', 'question', 'experience', 'meme', 'detail', 'rant']
@@ -185,6 +185,17 @@ export const validateCard = (card) => {
           for (const [k, v] of Object.entries(r.budget)) {
             if (!(k in BUDGET)) warn(`render.budget.${k}`, `未知块名（可用：${Object.keys(BUDGET).join(' / ')}）`)
             else if (!(Number.isFinite(Number(v)) && Number(v) > 0)) err(`render.budget.${k}`, '必须是正数（字符预算）')
+          }
+          // P0-1：五块合计必须 ≤ TOTAL_MAX。否则运行时 fitText 只能整行丢内容，
+          // 而卡作者看不到"哪块被丢了"。保存时就拒绝，比线上静默截断可解释得多。
+          const eff = { ...BUDGET }
+          for (const k of Object.keys(BUDGET)) {
+            const n = Number(r.budget[k])
+            if (Number.isFinite(n) && n > 0) eff[k] = Math.round(n)
+          }
+          const total = Object.values(eff).reduce((a, b) => a + b, 0)
+          if (total > TOTAL_MAX) {
+            err('render.budget', `五块预算合计 ${total} 超过总上限 ${TOTAL_MAX}（当前 ${Object.entries(eff).map(([k, v]) => `${k}:${v}`).join(' / ')}）`)
           }
         }
       }

@@ -2868,6 +2868,10 @@ window.__ModuleLoader__.load({
       const pvRaw = prevHook.data || (initial && initial.preview) || null
       const pv = pvRaw && pvRaw.ok === true ? pvRaw : null
       const pvText = pv && typeof pv.text === 'string' ? pv.text : ''
+      // P0-7：优先展示与生产同源的 C1/C2；没有 before/after 的旧接口才退回展示版 text。
+      const pvInjected = pv && typeof pv.before === 'string' && typeof pv.after === 'string'
+        ? [pv.before, pv.after].filter(Boolean).join('\n')
+        : pvText
       const stats = pv?.stats || null
       const per = Array.isArray(stats?.per) ? stats.per : []
       const l0 = pv?.l0 || health.l0 || null
@@ -3555,18 +3559,18 @@ window.__ModuleLoader__.load({
         ),
         h(Fold, {
           id: 'preview', label: '编译产物', open: isFold('preview'), onToggle: setFoldOpen,
-          sub: pvText ? (pv.tag || '') + ' · ' + pvText.length + ' 字符 · 这段就是本轮真正注入的内容' : '暂无编译结果',
+          sub: pvInjected ? (pv.tag || '') + ' · ' + pvInjected.length + ' 字符 · C1/C2 与线上注入同源' : '暂无编译结果',
         },
           h(Card, { p0: true },
             h('div', { className: 'bf-card-head' },
               h('span', { className: 'bf-card-title' }, '编译产物'),
-              h('span', { className: 'bf-card-note' }, pvText ? pvText.length + ' 字符 · ' + (pv.tag || '') : '暂无'),
+              h('span', { className: 'bf-card-note' }, pvInjected ? pvInjected.length + ' 字符 · ' + (pv.tag || '') : '暂无'),
             ),
-            pvText
+            pvInjected
               ? h('div', null,
                   h('div', { className: 'bf-note', style: { marginBottom: 8 } },
-                    '前段在章程之前、后段在整轮 prompt 末尾；这段文本就是本轮真正会注入的内容。'),
-                  h('pre', { className: 'bf-doc', style: { maxHeight: 360 } }, pvText),
+                    '前段（C1）插在章程之前、后段（C2）插在整轮 prompt 末尾；两段与线上注入逐字节一致，这里按 C1 → C2 拼接展示。'),
+                  h('pre', { className: 'bf-doc', style: { maxHeight: 360 } }, pvInjected),
                   (pv.notes || []).map((n, i) => h('div', { className: 'bf-note', key: i, style: { marginTop: 4 } }, '· ' + n)),
                 )
               : h('div', { className: 'bf-note' }, '暂无编译结果'),
