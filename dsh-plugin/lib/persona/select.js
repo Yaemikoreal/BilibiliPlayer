@@ -83,7 +83,8 @@ export const selectSamples = (card = {}, state = {}, bank = null, {
   const has = (a) => actions.includes(a)
   const notes = []
   if (has('samples:drop')) return { source: '', picked: [], bad: null, expressionIds: [], notes }
-  const count = has('samples:half') ? 2 : 4
+  // 批次 3（设计 §4.3）：P4 每轮只给 1–2 条；samples:half 退到 1 条。
+  const count = has('samples:half') ? 1 : 2
 
   if (bank) {
     const picked = pickExpression(bank, {

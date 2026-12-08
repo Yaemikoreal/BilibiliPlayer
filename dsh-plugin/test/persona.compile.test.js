@@ -36,14 +36,15 @@ test('核心块：含身份与边界，且绝不泄露 creatorNotes', () => {
   assert.ok(!out.text.includes('绝对不能被编译进 prompt'))
 })
 
-test('P5 最后一公里：3 行约束 + behaviorStyle 1 行，只给分类不给具体句子', () => {
+test('P5 最后一公里：固定 3 行，只给约束不给具体句子/菜单（批次 3）', () => {
   const card = smokeCard()
   const tail = buildTail(card)
   const lines = tail.split('\n')
-  assert.equal(lines.length, 4, '3 行约束 + W1-4 补的 behaviorStyle「兴趣优先」1 行')
+  assert.equal(lines.length, 3, '批次 3 尾注固定 3 行（收法菜单/场域表不再重复注入）')
   assert.match(lines[0], /别收在判断上/)
-  assert.match(lines[0], /纯情绪词/)
-  assert.match(lines[3], /^4\) 兴趣优先/)
+  assert.match(lines[0], /情绪、问题或梗/)
+  assert.match(lines[1], /第一句单独拿出来/)
+  assert.match(lines[2], /^3\) 红线：/)
   // 不许把卡里的示例句塞进尾注（"指出口"会让 6 句里 5 句收在同一格）
   for (const s of card.voice.samples.good) {
     assert.ok(!tail.includes(s.text), `尾注不该出现示例句：${s.text}`)

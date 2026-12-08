@@ -12,8 +12,8 @@
  *
  * 2026-10-28 语料治理（统一方案 §8.3 W2-3）在这份文件里落四件：
  *   - 来源三分 `origin: self | community | blocked`（写入闸门在 growth.js；本文件负责归一与取用）；
- *   - 结构升级 `situation`（"当…时"）+ `style`（"可以…"），注入「当 S 时，可以 X」≤5 条 ≤300 字；
- *     **条目没有 situation/style 时回落旧格式**——seed 库与既有用户库的编译输出逐字节不变；
+ *   - 结构升级 `situation`（"当…时"）+ `style`（"可以…"），注入「当 S 时，可以 X：「原文」」≤2 条 ≤300 字；
+ *     **条目没有 situation/style 时回落旧格式**——旧 seed 库与既有用户库的编译输出逐字节不变；
  *   - 反抄升级：除"草稿 vs 库内"（`looksCopied`）外，补"库条目 vs 原帖热评"（`rewriteCheck`）；
  *   - 写入闸门字段 `count` / `checked` / `aiReviewed` 在这里归一，闸门逻辑在 growth.js。
  */
@@ -31,11 +31,12 @@ export const BUCKETS = ['reaction', 'question', 'experience', 'meme', 'detail', 
  */
 export const ORIGINS = ['self', 'community', 'blocked']
 
-/** 结构升级与注入预算（§8.3-2）：情景→句式各 ≤20 字；注入 ≤5 条 ≤300 字。 */
+/** 结构升级与注入预算（§8.3-2 / 批次 3）：情景→句式各 ≤20 字；每轮只注入 1–2 条 ≤300 字。 */
 export const EXPRESSION_LIMITS = {
   situationMax: 20,
   styleMax: 20,
-  injectMaxItems: 5,
+  seedMaxChars: 50, // 仓库 seed 只放短句（设计 §4.3：≤50 字）
+  injectMaxItems: 2,
   injectMaxChars: 300,
   copyThreshold: 0.6, // 与"草稿 vs 库内"同一阈值（字符 2-gram Jaccard）
 }
@@ -109,12 +110,16 @@ export const activeTexts = (bank) =>
     .map((e) => e.text))
 
 /**
- * 抽样本：按 (1/(1+heat)) 加权、排除**今天**用过的。
+ * 抽样本：按热度**正加权**（高赞 = 这个落点被真实社区验证过），排除**今天**用过的。
  *
  * P0-2：以前 `usedToday[e.id]` 只做 truthy 判断，冷却表里存的是 ISO 时间戳 ⇒
  * 只要用过一次就永久排除，跨日也不恢复（直到整桶耗尽才回退全量）。
  * 现在统一走 state.js 的 `usedToday(map, id, now)`：按**本地日**判定，跨日自动恢复。
- * `now` 默认取当前时间；编译链路会显式传入同一轮的 now，保证可复现。
+ *
+ * 批次 3（设计 §4.3）：旧实现是 `1/(1+heat)` 反比加权（怕高赞梗被复读），结果好梗永远抽不到；
+ * 改成 `(1+heat) × (1+0.1×count)` 的**确定性加权抽样**——不是按权重直接排序（那样高赞会天天霸榜），
+ * 而是用 seed 生成 [0,1) 随机数后做 Efraimidis–Spirakis 无放回抽样：热度只提高被选中的概率，
+ * 同一 seed 仍逐字节可复现，跨 seed 又有多样性。
  */
 export const pickExpression = (bank, { form = 'reaction', seed = 'seed', count = 4, usedToday: used = {}, now = new Date() } = {}) => {
   const list = activeOf(bank, form).filter((e) => !usedOn(used, e.id, now))
@@ -123,19 +128,19 @@ export const pickExpression = (bank, { form = 'reaction', seed = 'seed', count =
   if (!pool.length) return []
   // 确定性排序键必须沿用旧版 normalizeBank 的条目投影：seededShuffle 对对象做 JSON.stringify，
   // 新增治理字段（origin/count/situation/…）会改 hash → 抽样顺序漂移。
-  // 这里只哈希旧字段投影 + 列表下标（与旧 seededShuffle 的 `${seed}#${i}#${JSON.stringify(e)}` 逐字节同源），
-  // 保证 seed 库的抽样结果与改动前完全一致。
+  // 这里只哈希旧字段投影 + 列表下标（与旧 seededShuffle 的 `${seed}#${i}#${JSON.stringify(e)}` 逐字节同源）。
   const legacyKey = (e) => JSON.stringify({
     id: e.id, text: e.text, form: e.form, source: e.source, status: e.status,
     len: e.len, heat: e.heat, addedAt: e.addedAt,
   })
   const ranked = pool
-    .map((e, i) => ({
-      e,
-      k: hash32(`${seed}#${i}#${legacyKey(e)}`),
-      w: (1 + 0.1 * (Number(e.count) || 1)) / (1 + (e.heat || 0)),
-    }))
-    .sort((a, b) => b.w - a.w || a.k - b.k) // 热度低的优先（反比加权），同权按确定性洗牌顺序
+    .map((e, i) => {
+      const h = hash32(`${seed}#${i}#${legacyKey(e)}`)
+      const u = (h + 1) / 4294967297 // (0,1)，hash32 为 0 时也不会 log(0)
+      const w = (1 + (Number(e.heat) || 0)) * (1 + 0.1 * (Number(e.count) || 1))
+      return { e, h, score: -Math.log(u) / w }
+    })
+    .sort((a, b) => a.score - b.score || a.h - b.h) // 加权无放回抽样；同分按确定性 hash
     .map((x) => x.e)
   return ranked.slice(0, Math.max(0, count))
 }
@@ -201,18 +206,29 @@ export const auditBankAgainstOriginals = (bank, originalsByText = {}) => {
 }
 
 /** 单条渲染：situation+style 都有 ⇒「当 S 时，可以 X」；缺任一 ⇒ 回落旧格式（seed 字节级不变的关键）。 */
+/**
+ * 单条语料的注入写法（批次 3）：场景 + 原文，缺一不可。
+ *
+ * 旧实现「当 S 时，可以 X」只给风格不给原文，模型学到的是抽象句式，落点还是模板；
+ * 新写法把**真实原文**放进引号：「当看到离谱操作时，可以发一句短感叹：「难绷」」。
+ * style 只作补充；条目没有 situation/style 时仍回落旧格式 `原文`（旧库/旧夹具字节不变）。
+ */
 export const renderExpressionEntry = (e) => {
+  const text = String(e?.text ?? '').trim()
+  if (!text) return ''
   const situation = normalizeSituation(e?.situation)
   const style = normalizeStyle(e?.style)
-  if (situation && style) return `当${situation}时，可以${style}`
-  return String(e?.text ?? '')
+  if (situation && style) return `当${situation}时，可以${style}：「${text}」`
+  if (situation) return `当${situation}时：「${text}」`
+  if (style) return `可以${style}：「${text}」`
+  return text
 }
 
 /**
  * 渲染 P4 的语料部分（与卡内样本合并前先各自渲染）。
- * 结构升级：有 situation/style 的条目按「当 S 时，可以 X」渲染；**没有的回落到旧的 `· 原文`**
- * ——现有 seed 库（全部旧条目）的输出与改动前逐字节一致（2026-10-28 W2-3 硬约束）。
- * 注入预算：≤5 条、≤300 字（至少保留 1 条，避免全空退化）；预算按渲染后字符计。
+ * 批次 3：每轮只注入 1–2 条（`injectMaxItems`），渲染为「当 S 时，可以 X：「原文」」；
+ * **没有 situation/style 的回落到旧的 `· 原文`**（旧库/夹具字节不变）。
+ * 注入预算：≤2 条、≤300 字（至少保留 1 条，避免全空退化）；预算按渲染后字符计。
  */
 export const renderExpression = (entries) => {
   const list = Array.isArray(entries) ? entries : []

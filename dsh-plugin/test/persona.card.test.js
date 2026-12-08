@@ -97,6 +97,7 @@ test('injectedText 不含 creatorNotes（写给人看不烧 token）', () => {
  * 为什么只查单值字段：示例（samples）、traits/contradictions/canon/loreIndex 都是**抽样**注入
  * （3–5 条 / 前 N 条），要求逐条出现是错的；单值字段没有抽样空间，少一个就是口径分叉。
  * 这次修掉的 3 项正是：behaviorStyle.interestFirst、stance[].misread、voice.jargon.allow。
+ * 批次 3 起 `voice.moves` 明确不注入（尾注固定在 3 行，菜单会让收尾同格），不再列入单值清单。
  */
 test('口径一致性：L0 认作已注入的单值字段，片段必须真出现在 compilePersona().text', async () => {
   const { compilePersona } = await import('../lib/persona/compile.js')
@@ -111,7 +112,6 @@ test('口径一致性：L0 认作已注入的单值字段，片段必须真出�
     ['identity.selfAwareness', card.identity.selfAwareness],
     ...card.identity.boundaries.map((x, i) => [`identity.boundaries[${i}]`, x]),
     ...card.voice.register.map((x, i) => [`voice.register[${i}]`, x]),
-    ...card.voice.moves.map((x, i) => [`voice.moves[${i}]`, x]),
     ...card.voice.jargon.allow.map((x, i) => [`voice.jargon.allow[${i}]`, x]),
     ...Object.entries(card.voice.intensity).map(([k, x]) => [`voice.intensity.${k}`, x]),
     ...card.voice.avoid.aiCues.map((x, i) => [`voice.avoid.aiCues[${i}]`, x]),

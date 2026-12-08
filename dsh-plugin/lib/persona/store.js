@@ -13,6 +13,9 @@ import { join, dirname, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SPEC, validateCard } from './card.js'
 
+/** 语料库六桶（与 expression.js 的 BUCKETS 同源；这里硬编码避免 store↔expression 的循环依赖）。 */
+const BANK_FORMS = ['reaction', 'question', 'experience', 'meme', 'detail', 'rant']
+
 const HERE = dirname(fileURLToPath(import.meta.url))
 /** <插件根>/prompts/persona/（lib/persona/ → ../../prompts/persona/） */
 export const PRESETS_DIR = join(HERE, '..', '..', 'prompts', 'persona')
@@ -202,14 +205,46 @@ export const readAssetText = (relPath, active = readActive()) => {
 
 export const assertSpec = (card) => (card?.spec === SPEC ? null : `不是 ${SPEC} 格式`)
 
+/** 单桶上限（设计 §7：500/桶；超出按顺序保留并显式记录被裁条数，不静默丢）。 */
+export const BANK_BUCKET_MAX = 500
+
+/**
+ * 合并本机扩库 `expression-bank.extra.json`（批次 3，设计 §7）。
+ * 规则：按 `id` 去重，extra 优先（整条覆盖）；extra 条目没 id 时按 text 去重。
+ * 桶上限 500：超出部分不注入，`trimmed[form]` 显式记下被裁条数（控制台可见）。
+ */
+export const mergeBanks = (base, extra) => {
+  if (!extra || typeof extra !== 'object') return base
+  const out = { ...(base || {}), buckets: {} }
+  const trimmed = {}
+  for (const form of BANK_FORMS) {
+    const list = [...(Array.isArray(base?.buckets?.[form]) ? base.buckets[form] : [])]
+    for (const e of (Array.isArray(extra?.buckets?.[form]) ? extra.buckets[form] : [])) {
+      if (!e || typeof e.text !== 'string' || !e.text.trim()) continue
+      const id = String(e.id || '').trim()
+      const idx = id ? list.findIndex((x) => String(x?.id || '') === id) : list.findIndex((x) => x?.text === e.text)
+      if (idx >= 0) list[idx] = { ...list[idx], ...e }
+      else list.push(e)
+    }
+    if (list.length > BANK_BUCKET_MAX) trimmed[form] = list.length - BANK_BUCKET_MAX
+    out.buckets[form] = list.slice(0, BANK_BUCKET_MAX)
+  }
+  out.spec = extra.spec || base?.spec || ''
+  out.updatedAt = extra.updatedAt || base?.updatedAt || ''
+  if (Object.keys(trimmed).length) out.trimmed = trimmed
+  return out
+}
+
 /**
  * 读生效语料库：file 模式读用户库，preset 模式读内置种子；都没有则 null。
- * （从门面下沉到存储层：growth 管道与门面都要用，放这里避免循环依赖。）
+ * 批次 3：再合并本机 `expression-bank.extra.json`（可选；按 id 去重，extra 优先）。
  */
 export const loadBank = (active = readActive()) => {
   const own = readAssetJson('expression-bank.json', active)
-  if (own) return own
-  return readAssetJson('expression-bank.seed.json', active)
+  const base = own || readAssetJson('expression-bank.seed.json', active)
+  const extra = readAssetJson('expression-bank.extra.json', active)
+  if (!base) return extra || null
+  return extra ? mergeBanks(base, extra) : base
 }
 
 /* ───────────────────────── 用户资产写路径（语料库 / 见闻正文） ───────────────────────── */

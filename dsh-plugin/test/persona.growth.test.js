@@ -257,7 +257,7 @@ test('growthEnable=false：不消化 pending', () => {
 test('GROWTH_LIMITS 决策 B 常量', () => {
   assert.equal(GROWTH_LIMITS.perRoundPerKind, 5)
   assert.equal(GROWTH_LIMITS.pendingTtlDays, 14)
-  assert.equal(GROWTH_LIMITS.activeCap, 200)
+  assert.equal(GROWTH_LIMITS.activeCap, 500)
   assert.equal(GROWTH_LIMITS.promotePerDay, 3)
 })
 

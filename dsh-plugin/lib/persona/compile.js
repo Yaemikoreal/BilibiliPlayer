@@ -172,17 +172,16 @@ export const buildState = (state = {}, { maxChars = null, modes = null, shrink =
 }
 
 /**
- * P5 最后一公里：只写约束，不写具体句子；固定行数（默认 3 行 + 口径补齐行）。
+ * P5 最后一公里（批次 3）：固定 3 行约束，只写约束、不写具体句子。
+ *
+ * 设计 §4.3：尾注只留「收在情绪/问题/梗」「首句自足」「红线短标签」三行；
+ * 移除"10 种收法"菜单（`voice.moves` 留在卡里作参考，但不注入——菜单会让 6 句里 5 句同格）。
+ * 场域字数/剧场分层只在 P3 状态块出现一份，避免尾注再把同样的数字说一遍。
  *
  * @param {object} card
- * @param {object} [opts]
- * @param {number} [opts.modeMax] 旧口径单一上限（与 modes 二选一）
- * @param {object} [opts.modes] 场域字数（W1-2）：给了就把"楼中楼/动态别铺开写"钉在末尾
- * @param {number|null} [opts.todMaxChars] 时段上限：与场域上限**取更严的**（凌晨/深夜 40），
- *        否则会出现「P3 说评论 40、P5 说动态 60」的两套口径（W1-4 要消灭的正是这种分叉）
+ * @param {object} [opts] 兼容旧调用（modeMax/modes/todMaxChars 保留参数但不再注入）
  */
 export const buildTail = (card = {}, { modeMax = 100, modes = null, todMaxChars = null } = {}) => {
-  const moves = (card.voice?.moves || []).slice(0, 6)
   // 红线只取**短标签**：尾注是竞争性资源，整句抄进末尾会把行撑成一段。
   // 以前的 slice(0,10) 会把 "碰政治内容：政治新闻、…" 硬切成病句（实测输出 "红线：碰政治内容：政治新闻。"），
   // 改成取第一个分隔符（：/（/、）之前的标签；标签本身太长才退回卡里的 id。
@@ -195,42 +194,13 @@ export const buildTail = (card = {}, { modeMax = 100, modes = null, todMaxChars 
     .slice(0, 3)
     .map(shortRule)
     .filter(Boolean)
-  const lines = []
-  lines.push(`1) 别收在判断上。收法轮换着来：${moves.length ? moves.join(' / ') : '纯情绪 / 反问 / 玩梗'}。`)
-  lines.push('2) 第一句单独拿出来，没看过视频的人能读懂吗？')
-  lines.push(`3) 红线：${rules.length ? rules.join('；') : '不碰政治地域性别饭圈；不冒充真人'}。`)
-
-  // W1-4：behaviorStyle 的"兴趣优先"进尾注（1 行）——它决定"这条值不值得开口"，
-  // 而 injectedText 一直把它算作已注入却从不注入，是两稿都漏的口径分叉之一。
+  // interestFirst 决定"这条值不值得开口"，仍要靠近生成点；并进第 1 行而不是新增第 4 行。
   const interestFirst = String(card.behaviorStyle?.interestFirst || '').trim()
-  if (interestFirst) {
-    lines.push(`${lines.length + 1}) ${interestFirst.replace(/[。.]$/, '')}。`)
-  }
-
-  if (modes) {
-    // W1-2：buildTail 以前收了 modeMax 却没用；这里把"场域不同、长度不同"钉在最靠近生成点的位置。
-    // 与 P3 用同一个 effectiveModes(modes, 时段上限)：**同一套数字**，不允许两处各说一套。
-    const caps = effectiveModes(modes, todMaxChars)
-    lines.push(`${lines.length + 1}) 楼中楼 ${caps.reply} 字、动态 ${caps.dynamic} 字封顶，别把评论 ${caps.comment} 字的长度带过去。`)
-  }
-
-  // 剧场三档（PLAN-2026-10-30 Task 3.1）：卡里有 venues 就给一行速查表——
-  // 模型按视频领域挑档，发评论/接话时把 venue 传给 bili_reply；闸门在质量门里按档收紧。
-  const vList = card.venues && typeof card.venues === 'object' ? card.venues.list : null
-  if (vList && typeof vList === 'object') {
-    const order = [String(card.venues.default || '普通区'), ...Object.keys(vList).filter((k) => k !== String(card.venues.default || '普通区'))]
-    const seg = order
-      .filter((k) => vList[k] && typeof vList[k] === 'object')
-      .map((k) => {
-        const v = vList[k]
-        const max = Number.isFinite(Number(v.max)) ? Number(v.max) : ''
-        const note = String(v.note || '').split(/[；;]/)[0]
-        return `${k}≤${max}字（${note}）`
-      })
-      .join(' / ')
-    if (seg) lines.push(`${lines.length + 1}) 剧场分层：${seg}；调 bili_reply 时按视频领域传 venue。`)
-  }
-  return lines.join('\n')
+  return [
+    `1) 别收在判断上。收在情绪、问题或梗上都行，就是别给结论。${interestFirst}`,
+    '2) 第一句单独拿出来，没看过视频的人能读懂吗？',
+    `3) 红线：${rules.length ? rules.join('；') : '不碰政治地域性别饭圈；不冒充真人'}。`,
+  ].join('\n')
 }
 
 /**

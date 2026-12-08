@@ -153,7 +153,7 @@ test('预设卡（whale「大肥鱼」）本身可过整卡校验且内容符合
   const { presetPath } = await import('../lib/persona/store.js')
   const whale = JSON.parse(readFileSync(presetPath('whale'), 'utf8'))
   assert.equal(whale.spec, SPEC)
-  assert.ok(['3.0.0', '4.0.0', '4.0.1'].includes(whale.version))
+  assert.ok(['3.0.0', '4.0.0', '4.0.1', '5.0.0'].includes(whale.version))
   assert.equal(whale.name, '大肥鱼', '2026-12-08 起人设名恢复为大肥鱼')
   const v = validateCard(whale)
   assert.deepEqual(v.errors, [], 'whale 预设卡应通过校验：' + JSON.stringify(v.errors))
@@ -180,7 +180,7 @@ test('预设卡（whale「大肥鱼」）本身可过整卡校验且内容符合
   // 用户反馈：food-wedding 见闻已移除，不保留蹭婚宴相关内容
   assert.ok(!whale.loreIndex.some((l) => l.id === 'food-wedding'), 'food-wedding 见闻应移除')
   const sampleText = whale.voice.samples.good.map((s) => s.text).join('\n')
-  assert.ok(sampleText.includes('广西人'), '那条真人语料仍保留在 samples 里当语料样本（身份是样本，不是我的经历）')
+  assert.ok(sampleText.includes('好家伙，这我是真没绷住'), '5.0 第一人称语料样本应保留在卡里')
 })
 
 test('resolveLoreIndex 对编辑后的卡照常工作（正文可缺，索引仍可用）', () => {

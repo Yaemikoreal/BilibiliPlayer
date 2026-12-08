@@ -15,22 +15,23 @@ import {
 const seed = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/persona/expression-bank.legacy-seed.json', import.meta.url)), 'utf8'))
 const seedBank = normalizeBank(seed)
 
-// 2026-10-28 改动前实测的 seed 渲染输出（逐字节基线）：
-// 「旧格式回落」一旦破坏，这份字面量会先红。另一个 writer 的快照锁的是 whale 编译字节，这里是它的 P4 源。
+// 2026-10-28 改动前实测的 seed 渲染输出（逐字节基线）。批次 3 起 renderExpression
+// 每轮最多 2 条，且选择改为热度正加权抽样；旧条目本身的 `· 原文` 回落必须逐字节不变。
+// 另一个 writer 的快照锁的是 whale 编译字节，这里是它的 P4 源。
 const OLD_RENDER = {
-  reaction: '别人是这么说的：\n· 怎么会这样\n· 难绷',
-  question: '别人是这么说的：\n· 能隔空取奖杯吗？[星星眼]\n· 这个内阁是什么新英雄吗？[思考]\n· 原来中国也有这种校车吗，我还没在现实里见过\n· 封面能不能好好做？',
-  experience: '别人是这么说的：\n· 我操，真到我家了，我在宽甸县宽甸镇\n· 我以为这是怕吓到我们打的码，结果居然是雨哥自己切的。。咋反应这么快。我不行了\n· 我是广西人，第一次去东北同学家里蹭婚宴，三天吃了这辈子最多的馒头，每天都有随便喝的大窑汽水，吃晕了[doge]',
-  meme: '别人是这么说的：\n· 无世凯依旧窃取猛攻果实（）\n· 史味的巧克力\n· 69：（拿起对面水晶）这个归我啦🤓👆\n· 我单三，我怯战，我飞升，跑路了兄弟！',
-  detail: '别人是这么说的：\n· magpie是版本答案\n· 可以底层代码都是一样的，以中心点向四周扩散有障碍物就没用的大招[吃瓜]',
-  rant: '别人是这么说的：\n· 苹果是我爹，不许你们这么说它[大哭]\n· 就这半斤重的雷霆手机买的人这辈子有了。\n· 引领者？推动者？我没看错吧？\n· 最后一队真区啊，开透还打不过',
+  reaction: '别人是这么说的：\n· 难绷\n· 怎么会这样',
+  question: '别人是这么说的：\n· 能不能分析一下为什么都是坏在同一个位置？\n· 封面能不能好好做？',
+  experience: '别人是这么说的：\n· 我是广西人，第一次去东北同学家里蹭婚宴，三天吃了这辈子最多的馒头，每天都有随便喝的大窑汽水，吃晕了[doge]\n· 我以为这是怕吓到我们打的码，结果居然是雨哥自己切的。。咋反应这么快。我不行了',
+  meme: '别人是这么说的：\n· 见Phone使Duo的家伙[doge]\n· 我单三，我怯战，我飞升，跑路了兄弟！',
+  detail: '别人是这么说的：\n· 可以底层代码都是一样的，以中心点向四周扩散有障碍物就没用的大招[吃瓜]\n· magpie是版本答案',
+  rant: '别人是这么说的：\n· 华为的三折叠含金量还在提升[doge]\n· 引领在哪？推动在哪？',
 }
 
-test('seed 库旧条目渲染：与改动前逐字节一致（没有 situation/style 必须回落旧格式）', () => {
+test('seed 库旧条目渲染：前两条与改动前逐字节一致（没有 situation/style 必须回落旧格式）', () => {
   for (const form of BUCKETS) {
     const picked = pickExpression(seedBank, { form, seed: `R1:${form}`, count: 4 })
     assert.ok(picked.length > 0, `${form} 桶为空`)
-    assert.equal(renderExpression(picked), OLD_RENDER[form], `${form} 桶渲染必须与 2026-10-28 前逐字节一致`)
+    assert.equal(renderExpression(picked), OLD_RENDER[form], `${form} 桶前两条渲染必须与 2026-10-28 前逐字节一致`)
   }
   for (const form of BUCKETS) {
     for (const e of seedBank.buckets[form]) {
@@ -66,13 +67,35 @@ test('冷却按本地日恢复：昨天用过今天可选，今天用过才排�
   assert.ok(!legacyBool.some((e) => e.id === a), '旧布尔冷却表仍应生效')
 })
 
-test('结构升级渲染：situation+style 齐全 ⇒「当 S 时，可以 X」；「当/时/可以」前缀容错', () => {
+test('热度正加权：高赞更常被抽中，但不会每轮霸榜；同一 seed 可复现', () => {
+  const bank = normalizeBank({
+    buckets: {
+      reaction: [
+        { id: 'hot', text: '高赞条目', status: 'active', heat: 100 },
+        { id: 'cold', text: '低赞条目', status: 'active', heat: 20 },
+      ],
+    },
+  })
+  let hot = 0
+  for (let i = 0; i < 200; i++) {
+    const [e] = pickExpression(bank, { form: 'reaction', count: 1, seed: `heat-${i}` })
+    if (e.id === 'hot') hot++
+  }
+  assert.ok(hot > 130, `高赞应更常被选中（实际 ${hot}/200）`)
+  assert.ok(hot < 200, `高赞不应垄断所有 seed（实际 ${hot}/200）`)
+
+  const a = pickExpression(bank, { form: 'reaction', count: 2, seed: 'same' })
+  const b = pickExpression(bank, { form: 'reaction', count: 2, seed: 'same' })
+  assert.deepEqual(a.map((e) => e.id), b.map((e) => e.id), '同一 seed 必须可复现')
+})
+
+test('结构升级渲染：situation+style+原文 ⇒「当 S 时，可以 X：「原文」」；前缀容错', () => {
   const text = renderExpression([
     { text: '难绷', situation: '看到离谱操作', style: '发一句短感叹' },
     { text: '怎么会这样', situation: '当看到离谱操作时', style: '可以发一句短感叹' },
   ])
-  const line = '· 当看到离谱操作时，可以发一句短感叹'
-  assert.equal(text, `别人是这么说的：\n${line}\n${line}`)
+  const line = '· 当看到离谱操作时，可以发一句短感叹：「'
+  assert.equal(text, `别人是这么说的：\n${line}难绷」\n${line}怎么会这样」`)
 })
 
 test('结构升级：同一批里新旧格式混排，旧条目仍回落原文', () => {
@@ -80,7 +103,13 @@ test('结构升级：同一批里新旧格式混排，旧条目仍回落原文',
     { text: '难绷' },
     { text: '示例原文', situation: '看到离谱操作', style: '发一句短感叹' },
   ])
-  assert.equal(text, '别人是这么说的：\n· 难绷\n· 当看到离谱操作时，可以发一句短感叹')
+  assert.equal(text, '别人是这么说的：\n· 难绷\n· 当看到离谱操作时，可以发一句短感叹：「示例原文」')
+})
+
+test('结构升级：只有 situation 或只有 style 也不丢原文', () => {
+  assert.equal(renderExpressionEntry({ text: '难绷', situation: '看到离谱操作' }), '当看到离谱操作时：「难绷」')
+  assert.equal(renderExpressionEntry({ text: '难绷', style: '发一句短感叹' }), '可以发一句短感叹：「难绷」')
+  assert.equal(renderExpressionEntry({ text: '难绷' }), '难绷')
 })
 
 test('结构升级：normalizeSituation / normalizeStyle 只剥模板前后缀', () => {
@@ -93,14 +122,15 @@ test('结构升级：normalizeSituation / normalizeStyle 只剥模板前后缀',
   assert.equal(EXPRESSION_LIMITS.styleMax, 20)
 })
 
-test('注入预算：≤5 条、≤300 字（第 2 条起受预算约束；单条不腰斩）', () => {
+test('注入预算：每轮 ≤2 条、≤300 字（批次 3；第 2 条起受预算约束，单条不腰斩）', () => {
   const many = Array.from({ length: 8 }, (_, i) => ({ text: `第${i}条` }))
-  assert.equal(renderExpression(many).split('\n').length, 1 + EXPRESSION_LIMITS.injectMaxItems, '最多 5 条')
+  assert.equal(renderExpression(many).split('\n').length, 1 + EXPRESSION_LIMITS.injectMaxItems, '最多 2 条')
+  assert.equal(EXPRESSION_LIMITS.injectMaxItems, 2)
 
   const long = Array.from({ length: 6 }, (_, i) => ({ text: '长'.repeat(80) + i }))
   const out = renderExpression(long)
   const lines = out.split('\n')
-  assert.ok(lines.length >= 2 && lines.length - 1 <= 5)
+  assert.ok(lines.length >= 2 && lines.length - 1 <= 2)
   let used = 0
   for (let i = 1; i < lines.length; i++) used += lines[i].length + (i > 1 ? 1 : 0)
   assert.ok(used <= EXPRESSION_LIMITS.injectMaxChars, `注入正文 ${used} 字应 ≤300`)

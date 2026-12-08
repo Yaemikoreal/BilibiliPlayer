@@ -146,7 +146,8 @@ export const editExpressionBank = ({ action, form, id, text, source, heat, statu
 
   if (action === 'add') {
     if (!t) return { ok: false, error: 'text 不能为空' }
-    if (list.length >= 200) return { ok: false, error: `这个桶已满（200 条）：先删再加` }
+    // 批次 3（设计 §7）：桶上限 200 → 500，与 loadBank 的合并上限同口径。
+    if (list.length >= 500) return { ok: false, error: '这个桶已满（500 条）：先删再加' }
     const entry = {
       id: sid || `${f}#${Date.now().toString(36)}`,
       text: t, form: f,

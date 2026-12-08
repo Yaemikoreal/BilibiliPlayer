@@ -9,7 +9,7 @@
  *
  * 四项已拍板决策（2026-10-27）：
  *   来源=只攒自产+公共梗（他人原句绝不入库）；把关=自动质检+限量转正+人工修剪；
- *   通道=薄 MCP 工具 + pending 管道；节奏=每轮每库 ≤5 / pending 14 天 / 桶 200 / 转正 3 条/天。
+ *   通道=薄 MCP 工具 + pending 管道；节奏=每轮每库 ≤5 / pending 14 天 / 桶 500 / 转正 3 条/天。
  *
  * 2026-10-28 W2-3 语料治理（统一方案 §8.3）在本模块落四件：
  *   来源三分 self / community / blocked；结构升级 situation+style（渲染在 expression.js）；
@@ -30,8 +30,8 @@ import { readEvents } from '../ledger.js'
 export const GROWTH_LIMITS = {
   perRoundPerKind: 5,     // agent 每轮每库最多提交（工具侧硬限的镜像；宿主侧兜底）
   pendingTtlDays: 14,     // pending 保存期
-  activeCap: 200,         // 桶 active 上限
-  candidateCap: 200,      // 桶 candidate 上限
+  activeCap: 500,         // 桶 active 上限（批次 3：200 → 500）
+  candidateCap: 500,      // 桶 candidate 上限
   loreIndexCap: 12,       // 卡内见闻索引上限
   promotePerDay: 3,       // 每天自动转正条数（FIFO）
   processedKeep: 30,      // 处理日志保留条数（按天裁剪太贵，按条数兜底）

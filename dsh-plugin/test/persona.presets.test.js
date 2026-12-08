@@ -48,9 +48,10 @@ test('whale 空账本：6 条 canon 与尾注全部行都进 prompt（P0-1）', 
     assert.ok(out.blocks.core.text.includes(c.say), `canon 被静默截断：${c.when}`)
   }
   const tail = out.blocks.tail.text
-  for (const frag of ['1) 别收在判断上', '2) 第一句单独拿出来', '3) 红线：', '4) 兴趣优先', '5) 剧场分层']) {
+  for (const frag of ['1) 别收在判断上', '2) 第一句单独拿出来', '3) 红线：']) {
     assert.ok(tail.includes(frag), `尾注行被静默截断：${frag}`)
   }
+  assert.equal(tail.split('\n').length, 3, '批次 3 尾注固定 3 行')
   // 卡的显式预算合计必须落在总上限内（validateCard 已经拦，但这里锁住 whale 的实际值）
   const budget = card.render?.budget || {}
   const sum = Object.values(budget).reduce((a, b) => a + Number(b || 0), 0)
