@@ -11,10 +11,14 @@
  * 纯函数：同一 (card, state, bank, roundId, modes, degrade) 必得同一输出。
  */
 import { fitBlock, summarize, resolveBudget, effectiveModes, MODE_LABELS } from './budget.js'
-import { resolveLoreIndex, renderLoreIndex } from './lore.js'
-import { debtLine, usedToday } from './state.js'
-import { pickExpression, renderExpression } from './expression.js'
-import { pickGoodSamples, pickBadSample, renderSamples } from './sample.js'
+import { renderLoreIndex } from './lore.js'
+import { debtLine } from './state.js'
+import { renderExpression } from './expression.js'
+import { renderSamples } from './sample.js'
+import { selectPersona, pickCanon, canonUsedOn, normalizeDegrade } from './select.js'
+
+// 旧导出名保留一个版本：canon 选择已迁到 select.js（批次 2），compile 只做渲染。
+export { pickCanon, canonUsedOn }
 
 const wrap = (title, body) => (body ? `===== ${title} =====\n${body}\n` : '')
 
@@ -56,36 +60,8 @@ const voiceFacts = (v = {}) => {
 const selfPresence = (v = {}) =>
   v.intensity ? `情绪有档：轻「${v.intensity['轻'] || ''}」/ 中「${v.intensity['中'] || ''}」/ 重「${v.intensity['重'] || ''}」` : ''
 
-/**
- * canon 的"今天用过了吗"判定。
- *
- * 冷却表里 canonUsed 存的是**日期**（`YYYY-MM-DD`，见 state.js recordUsage），与 lore 存时间戳不同。
- * 优先用 `state.date`（deriveState 派生，纯函数可复现）；拿不到就退回 usedToday 的当天口径。
- */
-export const canonUsedOn = (state, key) => {
-  const at = state?.canonUsed?.[key]
-  if (typeof at !== 'string') return false
-  const day = state?.date
-  return day ? at.slice(0, 10) === day : usedToday(state?.canonUsed, key)
-}
-
-/**
- * 挑选本轮要注入的 canon（最多 6 条，且跳过今天已经讲过的）。
- *
- * 为什么必须有这一步：`state.js:167` 一直在写 `canonUsed`，但全仓没有读取方 ⇒
- * canon 的"同一天不重复讲同一个梗"是空转的（W0-1 T2）。
- * 为什么是 6 而不是 4：卡里 6 条 canon 各有触发场景（问 AI / 夸可爱 / 骂营销号 / 问运营 /
- * 求三连 / 问画师），截到 4 会把后两条（求三连、问画师）永远丢掉——这两条正是 md 里有的
- * （W1-6 diff B12）。core 预算 1500 装得下（实测 core 仍 <1300）。
- */
-export const pickCanon = (card = {}, state = {}) =>
-  (card?.canon || [])
-    .filter((c) => c && c.when && c.say)
-    .filter((c) => !canonUsedOn(state, c.when))
-    .slice(0, 6)
-
 /** P1 常驻核心：identity + 口吻事实 + 心态 + 品味 + 立场 + 红线摘要 + canon。 */
-export const buildCore = (card = {}, { state = {} } = {}) => {
+export const buildCore = (card = {}, { state = {}, canon = null } = {}) => {
   const id = card.identity || {}
   const v = card.voice || {}
   const m = card.mindset || {}
@@ -134,7 +110,7 @@ export const buildCore = (card = {}, { state = {} } = {}) => {
   const red = (card.redlines || []).slice(0, 4).map((r) => `${r.rule}${r.instead ? ` → ${r.instead}` : ''}`)
   if (red.length) lines.push(`红线：${red.join('；')}`)
 
-  for (const c of pickCanon(card, state)) {
+  for (const c of (canon || pickCanon(card, state))) {
     lines.push(`${c.when} →「${c.say}」`)
   }
 
@@ -291,65 +267,42 @@ export const compilePersona = (card = {}, ctx = {}) => {
     now = new Date(),
   } = ctx
   const notes = []
-  const actions = Array.isArray(degrade) ? degradesOnly(degrade) : []
+  const actions = normalizeDegrade(degrade)
   const has = (a) => actions.includes(a)
   const effBudget = budget || resolveBudget(card)
-  const debt = state?.recent?.debt || {}
-
-  // 欠账 → 目标形态（决定 P4 抽哪个桶 / 哪类卡内样本）
-  const owed = []
-  if (debt.question) owed.push('question')
-  if (debt.reaction) owed.push('reaction')
-  if (debt.experience) owed.push('experience')
-  if (debt.emoji) owed.push('meme')
-  const targetForm = owed[0] || (state?.recent?.forms5?.length ? '' : 'reaction')
+  // 批次 2：选择（形态 / lore 新鲜度 / canon 冷却 / 语料抽样）全部下沉到 select.js；
+  // 本函数只负责把选中结果装成五块文本，保证预览与生产共用同一份选择。
+  const sel = selectPersona(card, { state, bank, roundId, now, degrade: actions })
+  const targetForm = sel.targetForm
+  const loreEntries = sel.lore.entries
+  notes.push(...sel.notes)
 
   // P2 见闻索引（正文按需读，这里只放索引 + 绝对路径提示）
-  const loreEntries = resolveLoreIndex(card, state, now)
-  const loreMax = has('lore:shrink') ? 5 : 8
-  const loreText = renderLoreIndex(loreEntries, { dir: loreDir, maxItems: loreMax })
+  const loreText = renderLoreIndex(loreEntries, { dir: loreDir, maxItems: sel.lore.maxItems })
   const loreBlock = fitBlock('lore', has('lore:drop') ? '' : loreText, effBudget)
 
-  // P4 语料样本：优先表达库（真实热评），空则退化到卡内 samples
-  const sampleCount = has('samples:half') ? 2 : 4
+  // P4 语料样本：表达库条目 / 卡内样本都在 select.js 选好，这里只渲染。
   let p4 = ''
-  const usedExpressionIds = []
-  if (bank && !has('samples:drop')) {
-    const picked = pickExpression(bank, {
-      form: targetForm || 'reaction',
-      seed: `${roundId}:${targetForm}`,
-      count: sampleCount,
-      usedToday: state?.expressionUsed || {},
-      now,
-    })
-    p4 = renderExpression(picked)
-    for (const e of picked) if (e?.id) usedExpressionIds.push(e.id)
-    if (p4) notes.push(`P4 用表达库（${targetForm || 'reaction'}，${picked.length} 条）`)
-  }
-  if (!p4 && !has('samples:drop')) {
-    const goods = pickGoodSamples(card, {
-      form: targetForm,
-      seed: `${roundId}:${targetForm}`,
-      count: sampleCount,
-      avoidTexts: (state?.recent?.comments || []).map((c) => c.text),
-    })
-    p4 = renderSamples(goods, pickBadSample(card, roundId))
-    if (p4) notes.push(`P4 退化到卡内样本（${goods.length} 条）`)
-  } else if (p4 && !has('samples:drop')) {
-    const bad = pickBadSample(card, roundId)
-    if (bad?.text) p4 += `\n反例（别这样）：${bad.text}${bad.reason ? ` —— ${bad.reason}` : ''}`
+  if (sel.samples.source === 'bank') {
+    p4 = renderExpression(sel.samples.picked)
+    if (p4 && sel.samples.bad?.text) {
+      const bad = sel.samples.bad
+      p4 += `\n反例（别这样）：${bad.text}${bad.reason ? ` —— ${bad.reason}` : ''}`
+    }
+  } else if (sel.samples.source === 'card') {
+    p4 = renderSamples(sel.samples.picked, sel.samples.bad)
   }
 
   const stateText = buildState(state, { maxChars: modeMax, modes, shrink: has('state:shrink'), memoryText, selfCorrect })
   const blocks = {
-    core: fitBlock('core', buildCore(card, { state }), effBudget),
+    core: fitBlock('core', buildCore(card, { state, canon: sel.canon }), effBudget),
     lore: loreBlock,
     state: fitBlock('state', has('state:drop') ? '' : stateText, effBudget),
     samples: fitBlock('samples', p4, effBudget),
     tail: fitBlock('tail', buildTail(card, { modeMax, modes, todMaxChars: state?.timeOfDay?.maxChars ?? null }), effBudget),
   }
 
-  let text = renderPersonaText(blocks)
+  const text = renderPersonaText(blocks)
 
   const stats = summarize(blocks)
   // 整轮 prompt 的降级由宿主在拼完 prompt 后按 guardPrompt 决定（这里只报块级统计）
@@ -357,28 +310,13 @@ export const compilePersona = (card = {}, ctx = {}) => {
   if (stats.overTotal) notes.push(`人设总长 ${stats.total} > ${stats.totalMax}`)
   if (actions.length) notes.push(`人设降级：${actions.join('、')}`)
 
-  // ⭐ 冷却表的事实来源：这一轮"摆到台面上"的见闻索引 / canon / 语料条目。
-  //    宿主在轮末用 recordUsage 回写；否则 usedToday 永远判 false，「同一天不重复讲同一件事」
-  //    从未生效（recordUsage 此前只有测试调用）。
-  const used = {
-    loreIds: has('lore:drop')
-      ? []
-      // P0-3：先分新鲜度再切片（与 renderLoreIndex 同一口径）。
-      // 旧实现先 slice(0,8) 再 filter，前 8 条里只要有用过的，后面的新条目就永远进不了 P2。
-      : loreEntries.filter((e) => !e.usedToday).slice(0, loreMax).map((e) => e.id),
-    // 只记**实际注入**的 canon（已按冷却表过滤），否则今天讲过的会被重复记一遍
-    canonKeys: pickCanon(card, state).map((c) => c.when),
-    expressionIds: usedExpressionIds,
-  }
-
   return {
-    text, blocks, stats, notes, targetForm, used,
+    text, blocks, stats, notes, targetForm,
+    // ⭐ 冷却表的事实来源：这一轮"摆到台面上"的见闻索引 / canon / 语料条目。
+    //    宿主在轮末用 recordUsage 回写；否则 usedToday 永远判 false。
+    used: sel.used,
     budget: effBudget,
-    loreIndex: loreEntries,       // W1-0 c3Hints 用：W6 生成期命中见闻正文的索引
+    loreIndex: loreEntries,       // 诊断用：本轮按冷却过滤后的索引快照
     degraded: actions,            // W1-5：实际执行的降级动作（供 W2-1 写 persona-inject.degraded）
   }
 }
-
-/** 只保留已知降级动作（未知项忽略，避免脏输入把编译搞坏）。 */
-const KNOWN_DEGRADE = ['lore:shrink', 'lore:drop', 'samples:half', 'samples:drop', 'state:shrink', 'state:drop']
-const degradesOnly = (list) => list.map((x) => String(x)).filter((x) => KNOWN_DEGRADE.includes(x))

@@ -61,14 +61,9 @@ test('layers：c1 只放前段（core/lore + 结束标记），c2 只放后段�
   assert.ok(!layer.c2.includes('===== 人设（'), '身份不该进后段')
 })
 
-test('layers：c3Hints 给 W6 留结构（interpolate:false / 预算 / 见闻索引）', () => {
+test('layers：不再返回 c3Hints 伪通道（批次 2：C3 = bili_persona_lore 工具）', () => {
   const layer = buildLayers({ card: whaleCard(), state: stateAt(whaleCard()), bank: null, roundId: 'R1' })
-  assert.equal(layer.c3Hints.channel, 'generate-time')
-  assert.equal(layer.c3Hints.target, 'systemPrompt.context')
-  assert.equal(layer.c3Hints.interpolate, false)
-  assert.ok(layer.c3Hints.maxChars <= 600)
-  assert.ok(Array.isArray(layer.c3Hints.loreIndex) && layer.c3Hints.loreIndex.length > 0)
-  assert.ok(layer.c3Hints.loreIndex.every((e) => e.id && Array.isArray(e.keys)))
+  assert.equal(layer.c3Hints, undefined, 'c3Hints 没有消费方，必须从返回值删除')
 })
 
 test('setStats：五块体量 + 总长（与旧 summarize 口径一致）', () => {
@@ -230,7 +225,7 @@ test('预览=实际：previewPersona 默认与 resolvePersona(modes:card) 用同
   assert.equal(res.mode, 'card')
   assert.match(res.before + res.after, /评论 100 \/ 楼中楼 40 \/ 动态 60 字封顶/)
   assert.deepEqual(res.modes, resolveModes(card))
-  assert.ok(res.c3Hints && res.c3Hints.interpolate === false, '卡模式要带 c3 结构')
+  assert.equal(res.c3Hints, undefined, '卡模式不再带 c3 伪通道')
 
   const pre = previewPersona({ card, events: [], roundId: 'R-eq', now })
   assert.match(pre.text, /评论 100 \/ 楼中楼 40 \/ 动态 60 字封顶/, '预览必须和实际同一份场域表')

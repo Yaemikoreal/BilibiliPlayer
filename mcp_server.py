@@ -2840,34 +2840,54 @@ def _persona_read_json(path):
         return None
 
 
-def _persona_presets_dir() -> Path:
-    """内置预设卡目录：<仓库根>/dsh-plugin/prompts/persona（与 store.js 的 PRESETS_DIR 同源）。"""
-    return Path(__file__).resolve().parent / "dsh-plugin" / "prompts" / "persona"
+_RUNTIME_SPEC = "bili-fenshen.persona-runtime/v1"
 
 
-def _persona_resolve_card():
-    """按 active.json 解析生效卡 + 资产根目录（规则与 store.js 的 readActive/loadCard/assetDir 同源）。
+def _persona_runtime_file() -> Path:
+    """JS 导出的运行时文件：<家目录>/persona/persona-runtime.json（设计 §6.1）。"""
+    return _persona_home() / "persona" / "persona-runtime.json"
 
-    - preset：卡与见闻都在 <插件>/prompts/persona（随包只读）；
-    - file：卡在 <家目录>/persona/card.json（或 active.path），见闻正文在 <家目录>/persona；
-    - active.json 缺失/读坏 → 按缺省 preset whale；file 卡读不到 → 回落 preset whale。
-    返回 (card|None, assets_dir)；card is None = 连 whale 预设都读不到，调用方静默降级。
+
+def _persona_runtime_export():
+    """读 JS 导出的 persona-runtime.json（Python 侧唯一人设真源）。
+
+    返回 (doc|None, 原因)。缺失 / 坏 JSON / spec 不符 / 卡或库文件在导出后又被改过，
+    一律返回 None + 人话原因 —— 调用方必须显式报错，**不再回落 whale**
+    （P0-6：旧实现的 JS→中性、Python→whale 是两套行为，坏卡时用户看到的是另一张卡）。
     """
-    persona = _persona_home() / "persona"
-    presets = _persona_presets_dir()
-    active = _persona_read_json(persona / "active.json")
-    if not isinstance(active, dict) or active.get("mode") not in ("preset", "file"):
-        active = {"mode": "preset", "presetId": "whale"}
-    if active.get("mode") == "file":
-        path = Path(str(active.get("path") or (persona / "card.json")))
-        card = _persona_read_json(path) or _persona_read_json(persona / "card.json")
-        if card is not None:
-            return card, persona
-        active = {"mode": "preset", "presetId": "whale"}  # 用户卡读坏 → 回落预设，别让工具整个死
-    preset_id = str(active.get("presetId") or "whale")
-    card = (_persona_read_json(presets / f"{preset_id}.card.json")
-            or _persona_read_json(presets / "whale.card.json"))
-    return card, presets
+    file = _persona_runtime_file()
+    if not file.exists():
+        return None, f"人设导出缺失：{file}（请先在控制台保存一次人设）"
+    try:
+        with open(file, encoding="utf-8") as f:
+            data = json.load(f)
+    except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
+        return None, f"人设导出读不到：{type(e).__name__}: {e}"
+    if not isinstance(data, dict) or data.get("spec") != _RUNTIME_SPEC:
+        return None, f"人设导出格式不匹配：{data.get('spec') if isinstance(data, dict) else '（非对象）'}"
+    files = data.get("files") if isinstance(data.get("files"), dict) else {}
+    for role in ("card", "bank"):
+        entry = files.get(role)
+        if not isinstance(entry, dict) or not entry.get("path"):
+            continue
+        path = Path(str(entry["path"]))
+        try:
+            mtime_ms = path.stat().st_mtime * 1000.0
+        except OSError:
+            return None, f"人设导出已过期：{role} 文件缺失（{path}），请在控制台重新导出"
+        try:
+            recorded = float(entry.get("mtimeMs"))
+        except (TypeError, ValueError):
+            recorded = 0.0
+        if recorded and mtime_ms > recorded + 1:
+            return None, f"人设导出已过期：{role} 文件已更新（{path}），请在控制台重新导出"
+    card = data.get("card")
+    source = data.get("source") if isinstance(data.get("source"), dict) else {}
+    if not isinstance(card, dict) or not isinstance(card.get("loreIndex"), list):
+        return None, "人设导出缺少 card.loreIndex"
+    if not source.get("assetsDir"):
+        return None, "人设导出缺少 source.assetsDir"
+    return data, ""
 
 
 def _persona_lore_norm(text) -> str:
@@ -3007,19 +3027,24 @@ async def bili_persona_lore(keyword: str) -> str:
         JSON：{ok, matched:[{id, oneLine, usedToday, body, chars, truncated}], total, note}
         - 命中：matched 最多 2 条、总正文 ≤600 字；usedToday=true 表示今天已经用过（可返回但该换一条）；
         - 没命中：matched 为空（这很正常，别硬凑，也别凭印象编细节）；
-        - 见闻库不可用：ok=false、matched 为空 → 本轮照常进行，别重试。
+        - 见闻库不可用：ok=false、matched 为空 → 本轮照常进行，别重试；
+        - 人设导出缺失/过期：{success:false, error} → 请主人在控制台保存/重新导出人设，本轮照常进行。
     """
     try:
         keyword = str(keyword or "")
-        card, assets_dir = _persona_resolve_card()
+        export, why = _persona_runtime_export()
+        if export is None:
+            # 设计 §6.2：导出缺失/过期必须显式报错，绝不悄悄回落另一张卡。
+            return _err(why)
+        source = export.get("source") or {}
         state = _persona_read_json(_persona_home() / "persona" / "state.json") or {}
-        return _ok(_persona_lore_match(keyword, card, state, assets_dir))
+        return _ok(_persona_lore_match(keyword, export.get("card"), state, source.get("assetsDir")))
     except Exception as e:  # 兜底：C3 通道失败必须静默降级，绝不阻断本轮
         logger.warning("见闻库不可用（静默降级）：%s", e)
         return _ok(_persona_lore_degrade(f"{type(e).__name__}: {e}"))
 
 
-# ========== Tool: 人设沉淀候选（自演化管道；薄工具——只做结构预检 + 追加 pending，质检/入库在宿主 JS） ==========
+# ========== Tool: 人设沉淀便签（批次 2：只采集，不自动入库；人工在控制台「候选」页复核） ==========
 
 def _persona_pending_file() -> Path:
     """growth-pending.jsonl 的路径：<家目录>/persona/。家目录解析统一复用 _persona_home()（单源，避免口径漂移）。"""
@@ -3042,7 +3067,8 @@ async def bili_persona_note(
     body: str = "",
 ) -> str:
     """
-    把值得沉淀的素材提交为「人设自演化候选」。提交后宿主会在下一轮值班启动前质检入库。
+    把值得沉淀的素材提交为「采集便签」。批次 2 起**只落 pending，不自动入库**；
+    主人会在控制台「候选」页人工复核（接受后才进语料库/见闻库）。
 
     两种用法：
     - kind="corpus"：沉淀一句语料（自己说过且想再用的话用 origin="self"；
@@ -3082,7 +3108,7 @@ async def bili_persona_note(
     except Exception:
         same_kind = 0
     if same_kind >= 5:
-        return _err(f"{kind} 候选已积压 {same_kind} 条（待宿主消化后再交）；沉淀是可选动作，这轮交够了")
+        return _err(f"{kind} 候选已积压 {same_kind} 条（待控制台人工复核后再交）；沉淀是可选动作，这轮交够了")
 
     entry: dict = {"kind": kind, "pendingAt": __import__("datetime").datetime.now().astimezone().isoformat()}
 

@@ -15,7 +15,7 @@ import {
   personaHealth, previewPersona, listPresets, savePersonaCard, loadBank, bankStats,
   readActive, writeActive, loadCard, listVersions, readVersion, normalizeBank, resolveLoreIndex, lorePath, loadState,
   editExpressionBank, editLoreIndex, writeLoreBody, materializeUserCopy,
-  exportLintRules,
+  exportLintRules, exportRuntime, runtimeExportStatus,
 } from './persona/index.js'
 import { resolveBudget, BUDGET, TOTAL_MAX } from './persona/budget.js'
 
@@ -24,6 +24,7 @@ const PREFIX = '/api/bili-fenshen/persona'
 export const PERSONA_ROUTE_PATHS = Object.freeze([
   PREFIX, PREFIX + '/preview', PREFIX + '/preset', PREFIX + '/expression', PREFIX + '/lore',
   PREFIX + '/versions', PREFIX + '/versions/restore', PREFIX + '/checkup', PREFIX + '/history',
+  PREFIX + '/export',
 ])
 const PATH_SET = new Set(PERSONA_ROUTE_PATHS)
 
@@ -147,6 +148,8 @@ export function createPersonaRoutes(deps) {
           presets: listPresets(),
           bank: bankStats(bank || {}),
           versions: listVersions().slice(0, 20).map((v) => ({ name: v.name, mtime: v.mtime })),
+          // 批次 2：Python 侧读的导出文件状态（控制台可提示"已过期，请重新导出"）
+          runtime: runtimeExportStatus(),
           // W1-3：预算面板也读卡（`card.render.budget` 优先，缺省回落 budget.js），否则"卡改了面板不变"
           budget: {
             blocks: loaded.card ? { ...resolveBudget(loaded.card) } : { ...BUDGET },
@@ -244,13 +247,14 @@ export function createPersonaRoutes(deps) {
         log(`语料库已更新（${out.action} / ${out.form}）：共 ${out.total} 条${out.soft ? `，回收站 ${out.disabled ?? 0} 条（可 restore）` : ''}`)
         // 语料库的 bank.active 是 L4 反抄快照的输入 ⇒ 改了库就重导规则文件（同样失败不拖垮）
         if (out.lintRules && out.lintRules.ok === false) log(`⚠️ 质量门规则重导失败（语料库已更新）：${out.lintRules.error}`)
+        if (out.runtimeExport && out.runtimeExport.ok === false) log(`⚠️ 运行时导出失败（语料库已更新，Python 侧仍用旧导出）：${out.runtimeExport.error}`)
         return sendJson(res, 200, {
           ok: true, action: out.action, form: out.form,
           total: out.total, buckets: out.buckets, updatedAt: out.updatedAt,
           // W3-3：remove = 软删除（客户端据此显示「已移入回收站（可恢复）」）；disabled = 回收站条数
           soft: out.soft === true, disabled: Number(out.disabled) || 0,
           materialized: out.materialized, active: out.active,
-          lintRules: out.lintRules || null,
+          lintRules: out.lintRules || null, runtimeExport: out.runtimeExport || null,
         })
       } catch (e) { return sendJson(res, 500, { ok: false, error: String(e?.message ?? e) }) }
     }
@@ -311,7 +315,7 @@ export function createPersonaRoutes(deps) {
         else if (out.lintRules?.warnings?.length) log(`⚠️ 质量门规则告警：${out.lintRules.warnings.map((w) => w.msg).join('；')}`)
         return sendJson(res, 200, {
           ok: true, warnings: out.warnings || [], snapshot: out.snapshot || '', active: readActive(),
-          lintRules: out.lintRules || null,
+          lintRules: out.lintRules || null, runtimeExport: out.runtimeExport || null,
         })
       } catch (e) { return sendJson(res, 500, { ok: false, error: String(e?.message ?? e) }) }
     }
@@ -324,7 +328,17 @@ export function createPersonaRoutes(deps) {
         if (!out.ok) return sendJson(res, 400, { ok: false, errors: out.errors || [] })
         log('人设版本已回滚：' + String(body?.name || ''))
         if (out.lintRules && out.lintRules.ok === false) log(`⚠️ 质量门规则重导失败（版本已回滚，Python 侧仍用旧规则）：${out.lintRules.error}`)
-        return sendJson(res, 200, { ok: true, snapshot: out.snapshot || '', active: readActive(), lintRules: out.lintRules || null })
+        return sendJson(res, 200, { ok: true, snapshot: out.snapshot || '', active: readActive(), lintRules: out.lintRules || null, runtimeExport: out.runtimeExport || null })
+      } catch (e) { return sendJson(res, 500, { ok: false, error: String(e?.message ?? e) }) }
+    }
+    if (req.method === 'POST' && path === '/api/bili-fenshen/persona/export') {
+      try {
+        // 控制台「重新导出」：规则文件与 persona-runtime.json 一起重导，保证 Python 侧口径同步。
+        const lintRules = exportLintRules({ card: loadCard().card, bank: loadBank() })
+        const runtime = exportRuntime()
+        if (runtime.ok !== true) return sendJson(res, 500, { ok: false, error: runtime.error || '导出失败', runtime })
+        log('人设运行时导出已手动重导（persona-runtime.json）')
+        return sendJson(res, 200, { ok: true, runtime, lintRules, status: runtimeExportStatus() })
       } catch (e) { return sendJson(res, 500, { ok: false, error: String(e?.message ?? e) }) }
     }
     if (req.method === 'POST' && path === '/api/bili-fenshen/persona/preset') {
@@ -339,8 +353,11 @@ export function createPersonaRoutes(deps) {
         const lintRules = exportLintRules({ card: loadCard().card, bank: loadBank() })
         if (lintRules.ok === false) log(`⚠️ 质量门规则重导失败（已切换预设 ${id}，Python 侧仍用旧规则）：${lintRules.error}`)
         else if (lintRules.warnings?.length) log(`⚠️ 质量门规则告警：${lintRules.warnings.map((w) => w.msg).join('；')}`)
+        // 批次 2：切换预设后 Python 读的导出文件必须换成新卡（失败不拖垮切换，但要留痕）。
+        const runtimeExport = exportRuntime()
+        if (runtimeExport.ok !== true) log(`⚠️ 运行时导出失败（已切换预设 ${id}，Python 侧仍用旧导出）：${runtimeExport.error}`)
         log(`人设已切换为预设 ${id}（操作台）`)
-        return sendJson(res, 200, { ok: true, active: readActive(), health: personaHealth({ cfg: effCfg() }), lintRules })
+        return sendJson(res, 200, { ok: true, active: readActive(), health: personaHealth({ cfg: effCfg() }), lintRules, runtimeExport })
       } catch (e) { return sendJson(res, 500, { ok: false, error: String(e?.message ?? e) }) }
     }
 

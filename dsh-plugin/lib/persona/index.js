@@ -17,10 +17,10 @@ import { loadCard, readActive, writeActive, readAssetJson, assetDir, homeDir, pe
 import { compilePersona, buildCore, renderPersonaText } from './compile.js'
 import { buildLayers, resolvePosition } from './layers.js'
 import { deriveState, loadState, saveState, recordUsage, debtLine, formOf, timeOfDayOf, hasEmoji } from './state.js'
-import { loadLegacy, legacyBlock } from './legacy.js'
+import { loadLegacy } from './legacy.js'
 import { validateCard, l0Checks, migrateLegacyMarkdown, injectedText, SPEC } from './card.js'
 import { normalizeBank, bankStats, BUCKETS } from './expression.js'
-import { renderLoreIndex, resolveLoreIndex, lorePath, validateLoreEntry } from './lore.js'
+import { resolveLoreIndex, lorePath, validateLoreEntry } from './lore.js'
 import { charLen } from './text.js'
 import { buildLintRules, LINT_SPEC, DEFAULT_ROLLOUT, normalizeRollout, ROLLOUT_MODES } from './lint.js'
 import { guardPrompt, resolveBudget, resolveModes, normalizeModes, effectiveModes, degradationPlan, FALLBACK_MODES } from './budget.js'
@@ -30,6 +30,10 @@ import { buildCheckup } from './checkup.js'
 import { buildTagStats } from './tagstats.js'
 import { scoreSpeakDecision, describeSpeakDecision } from './speak.js'
 import { selfCorrectFromCheckup, describeCheckup } from './selfcorrect.js'
+import { runPersona, resolvePersona, previewPersona, presetRefOf, legacyRoots, exportRuntime, runtimeExportStatus, ensureRuntimeExport, RUNTIME_SPEC, runtimeExportFile, LEGACY_DEPRECATED_NOTE } from './runtime.js'
+import { loadPersona } from './load.js'
+import { selectPersona, selectLore, selectSamples, pickCanon, canonUsedOn } from './select.js'
+import { buildQualityReport } from './eval.js'
 
 export {
   SPEC, validateCard, l0Checks, migrateLegacyMarkdown, injectedText,
@@ -47,192 +51,10 @@ export {
   buildCheckup, selfCorrectFromCheckup, describeCheckup,
   // W5-2 换卡对比 / W7-2 发言门控的打分核心（接线在 index.js，纯函数在这里）
   buildTagStats, scoreSpeakDecision, describeSpeakDecision,
-}
-
-/** 插件根（`<插件>/prompts/persona` 往上两级）：相对路径与 `preset:` 的解析基准。 */
-const PLUGIN_ROOT = join(PRESETS_DIR, '..', '..')
-
-/** `preset:whale` → `whale`；其它形态返回空串（W3-5 可移植表示法）。 */
-const PRESET_REF = /^preset\s*:\s*([\w-]+)$/i
-export const presetRefOf = (raw) => {
-  const m = PRESET_REF.exec(String(raw ?? '').trim())
-  return m ? m[1] : ''
-}
-
-/** 相对路径的解析根（按顺序尝试）：插件根 → 家目录 → 家目录/persona。 */
-const legacyRoots = () => [PLUGIN_ROOT, homeDir(), join(homeDir(), 'persona')]
-
-/**
- * 一轮人设的**共同输入**（生产与预览必须一致，P0-7）。
- *
- * 旧 previewPersona 只传了 state + bank，漏了 memory / selfCorrect / 绝对 loreDir /
- * 14 天体检窗口；控制台却标注「真正注入」——预览与线上看到的是两份东西。
- * 这里把取数编排收成一份，resolvePersona 与 previewPersona 都只调它。
- */
-const buildRoundInputs = ({ cfg = {}, events = [], now = new Date(), card, act }) => {
-  const persisted = loadState()
-  const state = deriveState({ events, card, now, persisted })
-  const bank = loadBank(act)
-  // 见闻索引里的"去读"路径必须是真实绝对路径（preset 模式指向插件包内）
-  const loreDir = join(assetDir(act), 'lore')
-  const keywords = Array.isArray(cfg?.keywords) ? cfg.keywords : []
-  const mem = buildMemory({ events, now, max: MEMORY_C2_ENTRIES })
-  const relevant = filterMemoryRelevant(mem.entries, { keywords })
-  const memoryPicked = relevant.length
-    ? relevant
-    : (keywords.length ? mem.entries.slice(0, 1) : mem.entries)
-  const memoryText = renderMemory(memoryPicked, { max: MEMORY_C2_ENTRIES, maxChars: MEMORY_C2_CHARS })
-  // W7-3：用账本里已有的发声事件体检（含本轮的会自己夸自己），超阈值就在这轮补一句动作。
-  // 生产与预览共用同一个窗口（14 天 / 近 20 条），别再各写一套。
-  const checkup = buildCheckup({ events, now, windowDays: 14, limit: 20, card })
-  const selfCorrect = selfCorrectFromCheckup(checkup)
-  return {
-    state,
-    bank,
-    loreDir,
-    memoryText,
-    selfCorrect,
-    memory: {
-      injected: memoryPicked.map((e) => ({ id: e.id, title: e.title, importance: e.importance, decayed: e.decayed })),
-      pool: mem.pool,
-      relevant: relevant.length,
-      fallbackToRecent: !relevant.length && mem.entries.length > 0 && keywords.length > 0,
-    },
-    checkup,
-  }
-}
-
-/**
- * 解析本轮人设。
- * @param {object} opts
- * @param {object} [opts.cfg] 插件配置（只看 personaPrompt）
- * @param {Array}  [opts.events] 账本事件（派生今日状态）
- * @param {string} [opts.roundId]
- * @param {Date}   [opts.now]
- * @param {number} [opts.modeMax] 旧口径单一字数上限（评论 100 / 楼中楼 40）
- * @param {object|'card'|null} [opts.modes] 场域字数：'card' = 读生效卡 voice.modes；
- *        对象 = 直接指定；null = 退回旧口径 modeMax（默认，保持升级前字节）
- * @param {string[]} [opts.degrade] 降级动作（W1-5）
- * @returns {{mode:'legacy'|'card'|'missing', before:string, after:string, card:object|null,
- *            source:string, path:string, stats:object|null, notes:string[], state:object|null,
- *            personaTag:string, c3Hints?:object, degraded?:string[]}}
- */
-export const resolvePersona = ({ cfg = {}, events = [], roundId = 'round', now = new Date(), modeMax = 100, modes = null, degrade = [], active = null } = {}) => {
-  const rawPrompt = String(cfg?.personaPrompt ?? '').trim()
-  // W3-5：`personaPrompt` 现在支持三种可移植写法（解析规则见下），旧行为完全兼容：
-  //   ① `preset:whale`        → 直接走该预设的卡链路（换号/换卡不用改路径）
-  //   ② 相对路径 `prompts/x.md` → 依次按「插件根 / 家目录 / 家目录/persona」解析
-  //   ③ 绝对路径 / 内联正文    → 与升级前逐字节一致（legacy 直通）
-  const presetReq = presetRefOf(rawPrompt)
-  const warnings = []
-
-  // 1) legacy 直通（内联正文 / 绝对路径 / 相对路径）
-  if (rawPrompt && !presetReq) {
-    const leg = loadLegacy(rawPrompt, { roots: legacyRoots() })
-    if (leg.text) {
-      return {
-        mode: 'legacy', before: leg.block, after: '', card: null, source: leg.source,
-        path: '', stats: null, notes: leg.note ? [leg.note] : [], state: null,
-        personaTag: 'legacy',
-      }
-    }
-    // ⭐ 解析失败不再"静默注入一段没人设的警告然后继续跑"：记警告并**回落卡链路**。
-    //    旧行为（lib/persona/index.js:239 legacy 无条件 ok:true）会让主人以为人设在生效。
-    warnings.push(`personaPrompt 解析失败（${leg.note || '读不到'}）→ 本轮回落卡链路`)
-  }
-
-  // 2) v2 卡（`preset:<id>` 时用配置指定的预设，否则读 active.json）
-  const act = active || (presetReq ? { mode: 'preset', presetId: presetReq } : readActive())
-  const { card, source, path, error } = loadCard(act)
-  if (!card) {
-    const note = `${error || '人设卡读不到'}（本轮按中性说话）`
-    return {
-      mode: 'missing', before: legacyBlock('', note), after: '', card: null, source: 'missing',
-      path, stats: null, notes: [...warnings, note], state: null, personaTag: 'missing',
-    }
-  }
-
-  const round = buildRoundInputs({ cfg, events, now, card, act })
-  const { state, bank, loreDir, memoryText, selfCorrect, memory, checkup } = round
-  // 场域字数：生产链路读卡（W1-2）；显式传对象则直接生效；null 保持旧口径
-  const effModes = modes === 'card' ? resolveModes(card) : modes
-  // 编译器细节全在 layers.js（W1-0）：这里只取数 → 调纯函数
-  const layer = buildLayers({ card, state, bank, now, modes: effModes, degrade, roundId, loreDir, memoryText, selfCorrect })
-
-  return {
-    mode: 'card', before: layer.c1, after: layer.c2, card, source, path,
-    stats: layer.stats, notes: [...warnings, ...(layer.notes || [])], state, personaTag: layer.tag,
-    blocks: layer.blocks, targetForm: layer.targetForm,
-    // ⭐ 这一轮"摆到台面上"的见闻/canon/语料 ⇒ 宿主在轮末 recordUsage 回写冷却表。
-    //    没有它，usedToday 永远 false，「同一天不重复」从未生效。
-    used: layer.used || { loreIds: [], canonKeys: [], expressionIds: [] },
-    // W1-0 / W1-5：给 W6 的每步通道结构 + 本轮实际执行的降级动作（W2-1 写 persona-inject.degraded）
-    c3Hints: layer.c3Hints, degraded: layer.degraded, modes: effModes || null,
-    // W7-1：本轮记忆（谁进了 prompt / 池子多大），给归因与"为什么这轮没说"的可解释性用
-    memory,
-    // W7-3：本轮体检结论与自纠（level==='ok' 时 selfCorrect 为空串）
-    checkup: {
-      level: checkup.verdict?.level || 'ok',
-      n: checkup.n,
-      reasons: checkup.verdict?.reasons || [],
-      selfCorrect,
-      summary: describeCheckup(checkup),
-    },
-  }
-}
-
-/**
- * 控制台预览：给定卡（缺省=生效卡）编译一次，返回文本与预算统计。
- * 不落盘、不注入、不发布。
- *
- * P0-7：预览与生产必须共用**同一份输入编排**（`buildRoundInputs`）与**同一个渲染函数**
- * （`buildLayers`）。旧实现漏了 memory / selfCorrect / 绝对 loreDir，控制台却写「真正注入」。
- * `text` 仍保留旧的可读块标题（兼容控制台），`before` / `after` 是与生产逐字节一致的注入段。
- *
- * W1-2：预览默认走**和生产同一份场域字数**（读卡 voice.modes），消除"预览≠实际"；
- * 想回到旧口径看单一 modeMax 时传 `modes: null`。
- */
-export const previewPersona = ({ card = null, cfg = {}, events = [], roundId = 'preview', now = new Date(), modeMax = 100, modes = 'card', degrade = [], active = null } = {}) => {
-  const act = active || readActive()
-  const picked = card || loadCard(act).card
-  if (!picked) return { ok: false, error: '没有可预览的人设卡', text: '', stats: null }
-  const round = buildRoundInputs({ cfg, events, now, card: picked, act })
-  const effModes = modes === 'card' ? resolveModes(picked) : modes
-  const layer = buildLayers({
-    card: picked, state: round.state, bank: round.bank, now, modes: effModes, degrade, roundId,
-    loreDir: round.loreDir, memoryText: round.memoryText, selfCorrect: round.selfCorrect,
-  })
-  const compiled = { text: renderPersonaText(layer.blocks), stats: layer.stats, notes: layer.notes }
-  const l0 = l0Checks(picked, { text: injectedText(picked) })
-  const v = validateCard(picked)
-  return {
-    ok: true,
-    text: compiled.text,
-    // 与 resolvePersona 返回的 before/after 同源：控制台「真正注入」应展示这两段，而不是 text 的展示标题。
-    before: layer.c1,
-    after: layer.c2,
-    stats: compiled.stats,
-    notes: compiled.notes,
-    state: round.state,
-    l0,
-    errors: v.errors,
-    warnings: v.warnings,
-    tag: `${picked.id}@${picked.version}`,
-    // W1-2 / W1-3：预览也给出同一份场域字数与生效预算，控制台可直接展示
-    modes: effModes || null,
-    budget: layer.budget,
-    c3Hints: layer.c3Hints,
-    degraded: layer.degraded,
-    // 与生产同源的记忆/体检输入（可解释性用；text 里已包含其渲染结果）
-    memory: round.memory,
-    checkup: {
-      level: round.checkup.verdict?.level || 'ok',
-      n: round.checkup.n,
-      reasons: round.checkup.verdict?.reasons || [],
-      selfCorrect: round.selfCorrect,
-      summary: describeCheckup(round.checkup),
-    },
-  }
+  // 批次 2：运行时门面（load → select → render）与 JS→Python 导出
+  runPersona, resolvePersona, previewPersona, presetRefOf,
+  exportRuntime, runtimeExportStatus, ensureRuntimeExport, RUNTIME_SPEC, runtimeExportFile, LEGACY_DEPRECATED_NOTE,
+  loadPersona, selectPersona, selectLore, selectSamples, pickCanon, canonUsedOn, buildQualityReport,
 }
 
 /* ─────────────────── 质量门规则重导（§6.3-3「卡一改就重导」/ §8.1 单一事实来源，W2-2 收尾） ─────────────────── */
@@ -291,14 +113,17 @@ export const exportLintRules = ({ card = null, bank = null, mode = '' } = {}) =>
   }
 }
 
-/** 保存卡（校验 + 版本快照 + 切 active 到 file），成功后自动重导质量门规则文件。 */
+/** 保存卡（校验 + 版本快照 + 切 active 到 file），成功后自动重导质量门规则文件与运行时导出。 */
 export const savePersonaCard = (card) => {
   const saved = saveCard(card)
   // 保存失败 → 原样返回（不碰规则文件）；成功后重导，重导失败也不影响 saved.ok（§6.3-1）。
   if (!saved.ok) return saved
   // 与导出脚本读同一份生效卡 / 同一份语料库，保证两条写路径落出来的规则一致。
   const act = readActive()
-  return { ...saved, lintRules: exportLintRules({ card: loadCard(act).card || card, bank: loadBank(act) }) }
+  const lintRules = exportLintRules({ card: loadCard(act).card || card, bank: loadBank(act) })
+  // 批次 2：Python 只读 persona-runtime.json；卡一改就必须重导（失败不拖垮保存，但要留痕）。
+  const runtimeExport = exportRuntime()
+  return { ...saved, lintRules, runtimeExport }
 }
 
 /** 语料库条目的键（normalizeBank 的同一份桶表）。 */
@@ -383,6 +208,8 @@ export const editExpressionBank = ({ action, form, id, text, source, heat, statu
     // §8.1：`bank.active` 是 L4 反抄快照的输入 —— 语料库一改就重导，Python 侧不会还在比旧库。
     // 同样只加字段不改原行为；写不出来只回 lintRules.ok=false，不影响上面已成功的保存。
     lintRules: exportLintRules({ card: loadCard(readActive()).card, bank: norm }),
+    // 批次 2：语料库也是导出文件的一部分（Python 只读导出），一改就重导。
+    runtimeExport: exportRuntime(),
   }
 }
 
@@ -456,8 +283,8 @@ export const personaHealth = ({ cfg = {} } = {}) => {
     const leg = loadLegacy(raw, { roots: legacyRoots() })
     if (leg.text) {
       return {
-        mode: 'legacy', ok: true, source: leg.source,
-        detail: `旧格式人设（${leg.source === 'file' ? '读自文件' : '内联正文'}，${leg.text.length} 字符）`,
+        mode: 'legacy', ok: true, source: leg.source, deprecated: true,
+        detail: `旧格式人设（${leg.source === 'file' ? '读自文件' : '内联正文'}，${leg.text.length} 字符；${LEGACY_DEPRECATED_NOTE}）`,
       }
     }
     return {

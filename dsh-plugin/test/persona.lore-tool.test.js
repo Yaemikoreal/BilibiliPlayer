@@ -9,11 +9,12 @@
 //   3. 没有可用的 Python + bilibili_api/mcp 依赖时只 skip Python 那几条。
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
+import { exportRuntime as runtimeExport } from '../lib/persona/index.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PLUGIN_DIR = resolve(HERE, '..') // <repo>/dsh-plugin
@@ -27,6 +28,20 @@ const mkHome = (prefix = 'bf-lore-extra-') => {
   const dir = mkdtempSync(join(tmpdir(), prefix))
   extraHomes.push(dir)
   return dir
+}
+
+/**
+ * 用 JS 侧真实导出函数写 persona-runtime.json（跨语言契约的一半）。
+ * 调用时临时切 BILI_FENSHEN_HOME；exportRuntime 内部所有路径都在调用时解析。
+ */
+const writeExport = (home, active) => {
+  const old = process.env.BILI_FENSHEN_HOME
+  process.env.BILI_FENSHEN_HOME = home
+  try {
+    return runtimeExport({ active })
+  } finally {
+    process.env.BILI_FENSHEN_HOME = old
+  }
 }
 
 after(() => {
@@ -147,24 +162,74 @@ const scenarios = () => ({
   tool: [],
 })
 
-/** 工具级夹具：file 模式卡 + 见闻正文 + 今日冷却表（走真实工具入口，验卡解析/剥 front-matter/JSON 形状）。 */
+/**
+ * 工具级夹具：批次 2 起 bili_persona_lore 只读 JS 导出的 persona-runtime.json。
+ * 这里用真实的 exportRuntime 产出导出文件（跨语言契约），再分别制造缺失/损坏/过期/disabled。
+ */
 const toolScenarios = () => {
   const fileHome = mkHome('bf-lore-tool-file-')
   const persona = join(fileHome, 'persona')
   mkdirSync(join(persona, 'lore'), { recursive: true })
-  writeFileSync(join(persona, 'active.json'), JSON.stringify({ mode: 'file' }), 'utf8')
-  writeFileSync(join(persona, 'card.json'), JSON.stringify(card([{ id: 'night-owl', keys: ['熬夜'], oneLine: '凌晨三点' }])), 'utf8')
+  const fileCard = join(persona, 'card.json')
+  writeFileSync(join(persona, 'active.json'), JSON.stringify({ mode: 'file', path: fileCard }), 'utf8')
+  writeFileSync(fileCard, JSON.stringify(card([{ id: 'night-owl', keys: ['熬夜'], oneLine: '凌晨三点' }])), 'utf8')
   writeFileSync(join(persona, 'lore', 'night-owl.md'), md('我凌晨三点又点开下一集。'), 'utf8')
   writeFileSync(join(persona, 'state.json'), JSON.stringify({ loreUsed: { 'night-owl': NOW_ISO } }), 'utf8')
+  const fileExport = writeExport(fileHome, { mode: 'file', path: fileCard })
+  assert.equal(fileExport.ok, true, JSON.stringify(fileExport))
 
-  const fallbackHome = mkHome('bf-lore-tool-fallback-')
-  mkdirSync(join(fallbackHome, 'persona'), { recursive: true })
-  // active=file 但家目录没有 card.json → 必须回落 preset whale（插件 prompts/persona/whale.card.json）
-  writeFileSync(join(fallbackHome, 'persona', 'active.json'), JSON.stringify({ mode: 'file' }), 'utf8')
+  // preset 导出：卡/见闻都指向插件包（source.assetsDir），Python 不再自己解析 active.json
+  const presetHome = mkHome('bf-lore-tool-preset-')
+  mkdirSync(join(presetHome, 'persona'), { recursive: true })
+  writeFileSync(join(presetHome, 'persona', 'active.json'), JSON.stringify({ mode: 'preset', presetId: 'whale' }), 'utf8')
+  const presetExport = writeExport(presetHome, { mode: 'preset', presetId: 'whale' })
+  assert.equal(presetExport.ok, true, JSON.stringify(presetExport))
+
+  // 导出缺失：active 指向 file 但既没有卡也没有 persona-runtime.json
+  const missingHome = mkHome('bf-lore-tool-missing-')
+  mkdirSync(join(missingHome, 'persona'), { recursive: true })
+  writeFileSync(join(missingHome, 'persona', 'active.json'), JSON.stringify({ mode: 'file' }), 'utf8')
+
+  // 导出损坏：坏 JSON
+  const brokenHome = mkHome('bf-lore-tool-broken-')
+  mkdirSync(join(brokenHome, 'persona'), { recursive: true })
+  writeFileSync(join(brokenHome, 'persona', 'persona-runtime.json'), '{ not json', 'utf8')
+
+  // 导出过期：导出后卡文件又被改过（mtime 晚于记录值）
+  const staleHome = mkHome('bf-lore-tool-stale-')
+  const stalePersona = join(staleHome, 'persona')
+  mkdirSync(join(stalePersona, 'lore'), { recursive: true })
+  const staleCard = join(stalePersona, 'card.json')
+  writeFileSync(join(stalePersona, 'active.json'), JSON.stringify({ mode: 'file', path: staleCard }), 'utf8')
+  writeFileSync(staleCard, JSON.stringify(card([{ id: 'night-owl', keys: ['熬夜'], oneLine: '凌晨三点' }])), 'utf8')
+  writeFileSync(join(stalePersona, 'lore', 'night-owl.md'), md('我凌晨三点又点开下一集。'), 'utf8')
+  const staleExport = writeExport(staleHome, { mode: 'file', path: staleCard })
+  assert.equal(staleExport.ok, true, JSON.stringify(staleExport))
+  const future = new Date(Date.now() + 10_000)
+  utimesSync(staleCard, future, future)
+
+  // 导出里的 disabled：Python 只读导出，必须跳过停用条目
+  const disabledHome = mkHome('bf-lore-tool-disabled-')
+  const disabledPersona = join(disabledHome, 'persona')
+  mkdirSync(join(disabledPersona, 'lore'), { recursive: true })
+  const disabledCard = join(disabledPersona, 'card.json')
+  writeFileSync(join(disabledPersona, 'active.json'), JSON.stringify({ mode: 'file', path: disabledCard }), 'utf8')
+  writeFileSync(disabledCard, JSON.stringify(card([
+    { id: 'night-owl', keys: ['熬夜'], oneLine: '已停用', disabled: true },
+    INDEX.nightOwl2,
+  ])), 'utf8')
+  writeFileSync(join(disabledPersona, 'lore', 'night-owl.md'), md('我凌晨三点又点开下一集。'), 'utf8')
+  writeFileSync(join(disabledPersona, 'lore', 'night-owl-2.md'), md('熬夜通宵的第二天总是很困。'), 'utf8')
+  const disabledExport = writeExport(disabledHome, { mode: 'file', path: disabledCard })
+  assert.equal(disabledExport.ok, true, JSON.stringify(disabledExport))
 
   return [
-    { home: fileHome, keyword: '熬夜刷视频' },
-    { home: fallbackHome, keyword: '无畏契约上分' },
+    { name: 'file-cool', home: fileHome, keyword: '熬夜刷视频' },
+    { name: 'preset-whale', home: presetHome, keyword: '无畏契约上分' },
+    { name: 'missing-export', home: missingHome, keyword: '无畏契约上分' },
+    { name: 'broken-export', home: brokenHome, keyword: '无畏契约上分' },
+    { name: 'stale-export', home: staleHome, keyword: '熬夜' },
+    { name: 'disabled-export', home: disabledHome, keyword: '熬夜' },
   ]
 }
 
@@ -228,10 +293,10 @@ const pythonProbe = (() => {
       'out["note"] = [json.loads(asyncio.run(m.bili_persona_note(**args))) for args in spec["note"]["cases"]]',
       'pending = Path(spec["note"]["home"]) / "persona" / "growth-pending.jsonl"',
       'out["notePending"] = [json.loads(ln) for ln in pending.read_text(encoding="utf-8").splitlines() if ln.strip()] if pending.exists() else []',
-      'out["tool"] = []',
+      'out["tool"] = {}',
       'for s in spec["tool"]:',
       '    os.environ["BILI_FENSHEN_HOME"] = s["home"]',
-      '    out["tool"].append(json.loads(asyncio.run(m.bili_persona_lore(s["keyword"]))))',
+      '    out["tool"][s["name"]] = json.loads(asyncio.run(m.bili_persona_lore(s["keyword"])))',
       'print("RESULT:" + json.dumps(out, ensure_ascii=False))',
       '',
     ].join('\n')
@@ -417,23 +482,59 @@ test('W6-1 静默降级：见闻目录缺失 → ok:false，不抛', (t) => {
   assert.match(r.note, /见闻目录缺失/)
 })
 
-/* ───────────────────────── 7. 工具入口：卡解析 / 冷却 / 回落 ───────────────────────── */
+/* ───────────────────────── 7. 工具入口：只读导出 / 冷却 / 缺失 / 过期 / disabled ───────────────────────── */
 
-test('W6-1 工具：file 模式卡 + 今日冷却端到端（返回 JSON 字符串里的 matched）', (t) => {
+const toolOf = (name) => {
+  const r = pythonProbe().tool?.[name]
+  assert.ok(r, `没有工具场景 ${name}`)
+  return r
+}
+
+test('W6-1 工具：JS 导出 → Python 读取；file 模式 + 今日冷却端到端', (t) => {
   if (!needPython(t)) return
-  const r = pythonProbe().tool[0]
-  assert.equal(r.ok, true)
+  const r = toolOf('file-cool')
+  assert.equal(r.ok, true, JSON.stringify(r))
   assert.equal(r.matched[0].id, 'night-owl')
   assert.equal(r.matched[0].usedToday, true, 'persona/state.json 里今天用过的必须标 true')
   assert.equal(r.matched[0].body, '我凌晨三点又点开下一集。')
   assert.ok(!r.matched[0].body.includes('fixture'), 'front-matter 不许漏进正文')
 })
 
-test('W6-1 工具：file 卡缺失 → 回落 preset whale（工具不整个死）', (t) => {
+test('W6-1 工具：preset 导出 → 读 source.assetsDir（Python 不再解析 active.json）', (t) => {
   if (!needPython(t)) return
-  const r = pythonProbe().tool[1]
-  assert.equal(r.ok, true)
+  const r = toolOf('preset-whale')
+  assert.equal(r.ok, true, JSON.stringify(r))
   assert.equal(r.matched[0]?.id, 'wuchang-ranked', JSON.stringify(r))
+})
+
+test('批次 2 故障注入：导出缺失 ⇒ success:false，不回落另一张卡', (t) => {
+  if (!needPython(t)) return
+  const r = toolOf('missing-export')
+  assert.equal(r.success, false, JSON.stringify(r))
+  assert.match(r.error, /人设导出缺失/)
+})
+
+test('批次 2 故障注入：导出坏 JSON ⇒ success:false', (t) => {
+  if (!needPython(t)) return
+  const r = toolOf('broken-export')
+  assert.equal(r.success, false, JSON.stringify(r))
+  assert.match(r.error, /人设导出读不到/)
+})
+
+test('批次 2 故障注入：导出过期（卡文件后改）⇒ success:false', (t) => {
+  if (!needPython(t)) return
+  const r = toolOf('stale-export')
+  assert.equal(r.success, false, JSON.stringify(r))
+  assert.match(r.error, /人设导出已过期/)
+})
+
+test('批次 2 故障注入：导出里的 disabled 条目被跳过', (t) => {
+  if (!needPython(t)) return
+  const r = toolOf('disabled-export')
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.equal(r.total, 1)
+  assert.equal(r.matched[0]?.id, 'night-owl-2')
+  assert.ok(!r.matched.some((m) => m.id === 'night-owl'))
 })
 
 test('W6-1 工具签名与注册：keyword 必填、默认全量注册', (t) => {
