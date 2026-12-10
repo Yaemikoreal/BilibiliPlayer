@@ -13,7 +13,7 @@ DeepSeek Harness 插件。挂载本仓库的本地 MCP 数据层（35 个工具�
 | `client.js` | Client：控制台 3 页（今日 / 记录 / 配置），数据全部来自本机 API |
 | `lib/*.js` | 纯逻辑：账本、排班、聚合、配置、回复映射、发后复核、诊断、实时信封 |
 | `lib/persona/*.js` | 人设卡、编译、状态、语料、见闻、体检、门控、自演化、版本 |
-| `prompts/duty.md` | 值班章程：内容判据、互动纪律、提示注入防御、报告与记账契约 |
+| `prompts/duty.md` | 值班章程：内容判据、互动纪律、提示注入防御 |
 | `prompts/persona/*.card.json` | 运行时人设卡；默认 `whale`（豆腐），另附 `elaina` 与 `generic` |
 | `test/*.test.js` | `npm test`（`node --test`）单测；另有独立离线脚本 |
 | `templates/` | DSH 模板拷贝，仅作开发参考 |
@@ -23,11 +23,9 @@ DeepSeek Harness 插件。挂载本仓库的本地 MCP 数据层（35 个工具�
 前置：本仓库已 clone、Python 3.10+ 虚拟环境已建好、依赖已安装、DSH 桌面版可用。
 
 ```powershell
-# 1. 编辑 dsh-plugin/cordis.patch.yml，把 command / args / cwd
-#    三处绝对路径改成你的项目位置
-# 2. 安装 bundle
+# 1. 安装 bundle（路径由插件位置自动推导，无需改任何文件）
 dsh plugin --profile desktop add link:<项目路径>/dsh-plugin
-# 3. 重启 DSH
+# 2. 重启 DSH
 ```
 
 装好后打开左侧栏「B站分身」：
@@ -36,7 +34,7 @@ dsh plugin --profile desktop add link:<项目路径>/dsh-plugin
 2. 到「配置 → 模型与环境」跑一次「一键诊断」，确认依赖、MCP 连接、登录、模型与控制台路由均就绪。
 3. 点「跑一轮」。
 
-`cordis.patch.yml` 里的路径是硬编码的，换机器必须改。MCP 侧代码由宿主在启动时拉起为独立进程，修改 `mcp_server.py` 后需要重启 DSH。
+`cordis.patch.yml` 里的 MCP 路径（`command` / `args` / `cwd`）由 `!!js` 表达式从插件位置推导，换机器、clone 到任意路径都不用改。MCP 侧代码由宿主在启动时拉起为独立进程，修改 `mcp_server.py` 后需要重启 DSH。
 
 ## 控制台
 
@@ -53,10 +51,10 @@ dsh plugin --profile desktop add link:<项目路径>/dsh-plugin
 1. 到点（或手动触发）后，Host 生成一次性 overlay，执行 `dsh --profile headless --patch overlay "值班提示词"`，拉起独立会话。
 2. 该轮只注册白名单内的 MCP 工具（`BILI_MCP_TOOLS`）。上传、私信、投稿等高权限工具不存在，而不是被拒绝。
 3. Agent 按章程执行：查回复 → 拉内容源 → 判重 → 读字幕与评论 → 执行动作 → 写账本与报告。
-4. 每轮 20 分钟硬超时；到点先 SIGTERM，再杀整棵进程树。缺报告时补占位报告，轮末从日报兜底回填缺失事件。
+4. 每轮 20 分钟硬超时；到点先 SIGTERM，再杀整棵进程树。轮末由宿主从账本确定性渲染日报与 `seen.md`（空轮也留一行）。
 5. 值班轮使用独立 headless profile（默认 `headless`），与桌面 `desktop` profile 分开。模型可跟随会话默认，也可在配置页单独指定。
 
-白名单由 `dutyTools` 配置，加上 `bili_feed`、`bili_ledger_append`、`bili_report_append`；关闭人设自演化时会自动剔除 `bili_persona_note`。开启自动关注拉取时会确保 `bili_followings` 在白名单内。
+白名单由 `dutyTools` 配置，加上 `bili_feed`，并剔除 `bili_ledger_append` / `bili_report_append`（记账与报告由工具层自动完成）；关闭人设自演化时会自动剔除 `bili_persona_note`。开启自动关注拉取时会确保 `bili_followings` 在白名单内。
 
 ## 人设
 

@@ -55,18 +55,9 @@ python3 -m venv .venv
 
 ## 2. 安装 DSH 插件
 
-### 2.1 修改挂载路径
+### 2.1 挂载路径（无需手工修改）
 
-编辑 `dsh-plugin/cordis.patch.yml`，把 `command`、`args`、`cwd` 三处绝对路径改成你的项目位置：
-
-```yaml
-command: <项目路径>/.venv/Scripts/python.exe   # macOS / Linux 用 .venv/bin/python
-args:
-  - <项目路径>/mcp_server.py
-cwd: <项目路径>
-```
-
-`index.js` 侧的路径会从插件位置自动推导，不需要改。
+`cordis.patch.yml` 里的 `command`、`args`、`cwd` 由 `!!js` 表达式从插件自身位置推导（插件在 `<项目根>/dsh-plugin`，项目根 = 上一级；解释器按平台优先选 venv），`index.js` 侧的路径同样自动推导。换机器、clone 到任意路径都不用改文件。
 
 ### 2.2 安装与重启
 
@@ -299,7 +290,7 @@ Windows 试 `py -3`；macOS / Linux 试 `python3`。版本必须不低于 3.10�
 
 **插件装好但控制台没有「B站分身」**
 
-先跑一键诊断；再确认 `cordis.patch.yml` 三处路径、DSH 版本与 `dsh` CLI 是否正常。修改 `mcp_server.py` 后需要重启 DSH。
+先跑一键诊断；再确认 `.venv` 解释器存在、DSH 版本与 `dsh` CLI 是否正常。修改 `mcp_server.py` 后需要重启 DSH。
 
 ## 8. 卸载
 

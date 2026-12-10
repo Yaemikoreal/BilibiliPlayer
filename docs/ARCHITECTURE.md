@@ -49,10 +49,11 @@ flowchart TB
 
 1. **调度**：宿主定时器按 `lib/schedule.js` 判定是否到点；先记录本次槽位，再异步拉起 `runDuty`。
 2. **准备**：首次运行播种人设；消化上一轮沉淀的语料候选；解析本轮模型。
-3. **overlay**：生成一次性 headless profile 补丁，注入 MCP 白名单、`BILI_FENSHEN_ROUND_ID` 与模型配置。生成失败则本轮不 spawn。
+3. **overlay**：生成一次性 headless profile 补丁，注入 MCP 白名单、`BILI_FENSHEN_ROUND_ID`、`BILI_AUTO_LEDGER` / `BILI_DUTY_AUTO_FILTER`、不看清单与模型配置。生成失败则本轮不 spawn。
 4. **提示词**：`buildDutyPrompt` 按「C1 人设前段 → 章程 → 本轮参数 → C2 人设后段」装配。
 5. **执行**：`spawn(dsh, [bin.js, --profile headless, --patch overlay, prompt])`。子进程输出进入实时事件流；stdout / stderr 各配持久 UTF-8 解码器。
-6. **收尾**：写 `round-end`；缺 `reply-scan` 时补 `note`；缺报告时补占位报告；从当日日报兜底回填缺失事件。
+6. **收尾**：写 `round-end`；扫过未接的视频补 `reply-scan(skipped)`；按 `reportLevel` 从账本确定性渲染 `out/<日期>.md` 与 `seen.md` 并幂等追加（空轮也留一行退出码）。
+   不再解析日报回填账本——账本是唯一事实源。
 7. **转正**：人设用量 pending 在轮末转正，冷却表闭环。
 8. **超时**：20 分钟硬超时，先 SIGTERM，再杀整棵进程树，避免 Python MCP 成为孤儿。
 
@@ -76,10 +77,9 @@ sequenceDiagram
     D->>M: bili_received_replies（第 0 步，旁路复核）
     D->>M: 拉内容源 / 读字幕 / 看评论
     D->>M: 点赞 / 评论 / 接话 / 动态
-    D->>M: bili_ledger_append / bili_report_append
-    M->>F: ledger.jsonl / out/<日期>.md
+    M->>F: ledger.jsonl（工具旁路自动记账）
     D-->>R: 进程退出或超时
-    R->>F: round-end / 占位报告 / 回填
+    R->>F: round-end / 从账本渲染 out/<日期>.md 与 seen.md
 ```
 
 ## 4. 提示词装配
@@ -88,12 +88,12 @@ sequenceDiagram
 
 1. 一句身份声明。
 2. **C1**：身份、红线、见闻索引。放在章程之前，只放整轮不变的事实。
-3. **章程**：`prompts/duty.md`。内容判据、评论与接话纪律、提示注入防御、报告与记账契约。
-4. **本轮参数**：round id、账本与报告路径、配额、发言节奏、已看过清单、已回复清单、内容源优先级、不看清单、本轮开关。
+3. **章程**：`prompts/duty.md`。内容判据、评论与接话纪律、提示注入防御。不含任何记账 / 报告 / 判重契约。
+4. **本轮参数**：配额、发言节奏、内容源优先级、不看清单条数、本轮开关、评论口吻。已看过 / 已回复 / 不看清单条目不注入——MCP 读工具自动过滤，写工具硬拦截。
 5. **C2**：今日状态、语料样本、最后一公里提示。放在整轮末尾，越贴近生成点越有效。
 6. **降级**：总长超过软线时二次编译，只裁见闻、示例与状态；L0 尾注保留。
 
-值班轮白名单由 `dutyTools` 配置，加上 `bili_feed`、`bili_ledger_append`、`bili_report_append`；关闭人设自演化时剔除 `bili_persona_note`。白名单写入 overlay 的 `BILI_MCP_TOOLS`，Python 侧在注册期过滤。
+值班轮白名单由 `dutyTools` 配置，加上 `bili_feed`，并**剔除** `bili_ledger_append` / `bili_report_append`（模型不再手写账本与日报）；关闭人设自演化时剔除 `bili_persona_note`。白名单写入 overlay 的 `BILI_MCP_TOOLS`，Python 侧在注册期过滤。
 
 ## 5. 人设系统
 
@@ -141,11 +141,11 @@ flowchart LR
 | `persona-inject` / `speak-decision` | 人设归因与发言门控判定 |
 | `note` | 宿主备注 |
 
-写入走 `bili_ledger_append`：宿主补 `t` 与 `round`，按类型校验必填字段，检测乱码，按 `(round, type, bvid, text)` 去重。`lib/ledger.js` 的 `salvageObjects` 能救回「一行塞多对象」的脏行。
+值班模式下由 MCP 写工具**旁路自动记账**（`BILI_AUTO_LEDGER=1`）：`bili_like` / `bili_reply` / `bili_send_dynamic` 成功后直接写事件，读工具首次见到视频时补 `view`。手动入口 `bili_ledger_append` 仍在（人类交互用）：宿主补 `t` 与 `round`，按类型校验必填字段，检测乱码；同 round 的 like / view 重复即拒。`lib/ledger.js` 的 `salvageObjects` 能救回「一行塞多对象」的脏行。
 
 ### 6.2 报告与回填
 
-`bili_report_append` 校验 Markdown 标题中的 round id，同一轮重复提交会被拒。轮末 `backfillFromReport` 解析当日日报，把缺失的 `view` / `skip` / `reply-scan` / 接话事件补进账本，带 `source: "report"` 标注。
+`lib/report-render.js` 在轮末按 `reportLevel`（full / brief / off）从账本渲染这一轮的日报段与 `seen.md` 档案行，按 round id 幂等追加。`bili_report_append` 保留给手动补记，校验 Markdown 标题里的 round id，同一轮重复提交会被拒。`backfillFromReport` 仍导出但值班链路不再调用。
 
 ### 6.3 发后复核
 
@@ -165,7 +165,7 @@ flowchart LR
 
 ### 6.5 判重
 
-- 宿主注入「已看过清单」（近 14 天 BV）与「已回复清单」（近 14 天的 `BV → 对方 rpid`）。
+- 判重下沉到 MCP：`BILI_DUTY_AUTO_FILTER=1` 时读工具按「已看清单 `<家目录>/seen-bvids.txt` ∪ 账本全量」（**全历史**，不设时间窗）剔除看过的、按不看清单剔除命中项，同一次返回内重复的 BV 只留一条；`bili_received_replies` 过滤已回的，`bili_like` / 根评论入口直接拦重复。清单只追加，**动作/消费即入库**（只有进过账本的动作与读过的无字幕视频才写入，仅被列表曝光的不算），写账本时与退出钩子落盘。`bili_feed` / `bili_rank` 与搜索、热门走同一条过滤出口。
 - `bili_received_replies` 为每条通知标注 `already_replied`。
 - `bili_reply` 对已回目标硬拦截，命中时不调用 API。硬拦截不限窗口，宁多勿漏。
 
@@ -254,7 +254,7 @@ node test/client.smoke.mjs
 
 ## 13. 已知边界
 
-- `cordis.patch.yml` 中 `command` / `args` / `cwd` 是绝对路径，换机器必须修改。
+- `cordis.patch.yml` 中 `command` / `args` / `cwd` 由 `!!js` 表达式从插件位置推导，换机器不用改：表达式在宿主 loader 的 `with (ctx)` 作用域里求值，只依赖 `baseUrl`（配置工程根 = profile 目录）与 `process.getBuiltinModule`，经 `createRequire(baseUrl + '/package.json').resolve('dsh-bili-fenshen')` 定位插件入口（宿主并不注入 `__plugin_dir` 之类的名字；`createRequire` 参数必须是文件路径）。前提：插件以可解析依赖装在 profile（`link:` 或 npm 安装），且 `exports["."]` 保持在包根下一层文件；`test/bundle-patch.test.js` 守卫这三点。`!!js` 只能标在值上，标到映射键上会让整个 patch 解析失败。
 - 修改 `mcp_server.py` 后需要重启 DSH；Host 插件随 HMR 重载，两者节奏不同。
 - 修改 `client.js` 后是否需要重建前端 bundle，取决于当前是否运行开发监视器。
 - 判重依赖账本中的 `reply-out` 与 `parent`。跟进回复若某轮漏记，下一轮就无从判重。
