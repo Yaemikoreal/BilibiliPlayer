@@ -3,6 +3,41 @@
 本文件记录 dsh-bili-fenshen 插件的版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [未发布]
+
+### 变更
+
+- **报告 / 记账 / 判重从 Prompt 剥离**（PLAN-2026-12-09-PROMPT-OFFLOAD）：账本 `ledger.jsonl` 成为唯一事实源。
+  - MCP 工具层：值班模式（`BILI_AUTO_LEDGER=1`）下 `bili_like` / `bili_reply` / `bili_send_dynamic` 成功后自动记账，
+    读工具首见视频补 `view`；`BILI_DUTY_AUTO_FILTER=1` 时读工具按账本剔除已看过与不看清单命中项，
+    `bili_like` 重复点赞、同视频重复根评论入口硬拦截。未设置环境变量时人类交互行为 100% 不变。
+  - 宿主轮末由 `lib/report-render.js` 从账本确定性渲染 `out/<日期>.md`（full / brief / off）与 `seen.md`，
+    并取消从日报正则回填账本；空轮也留一行退出码。
+  - `buildDutyPrompt` / `duty.md` 删除记账契约、报告契约、判重表、已看过 / 已回复清单与接话扫描硬步骤；
+  - 判重窗口改为**全历史**：新增 `<家目录>/seen-bvids.txt` 已看清单（账本清空也不丢），一次返回内的重复 BV 会被去重；
+    入库时机是**动作/消费即入库**——只有进过账本的动作（view / like / comment / reply-out / dynamic / skip）
+    或消费过的无字幕视频写进清单，仅被列表曝光的新视频下一轮仍会出现；
+  - 账本缓存新增 `_LedgerCache.invalidate()`，`bili_ledger_append` / 旁路记账写盘后立即失效；
+    Windows 低精度 mtime 下用 2 秒复用窗替代每次 stat，避免同秒写入读到旧缓存；
+    值班轮白名单剔除 `bili_ledger_append` / `bili_report_append`（工具定义保留给手动使用）。
+
+### 修复
+
+- **`cordis.patch.yml` 不再硬编码绝对路径**：MCP 挂载的 `command` / `args` / `cwd` 改为 `!!js`
+  表达式，从插件自身位置推导项目根与 venv 解释器；换机器、clone 到任意路径都不用再改文件。
+  新增 `test/bundle-patch.test.js`（静态断言 + 本机有 js-yaml 时解析并求值三条路径），
+  `CLAUDE.md` / `README` / `docs/INSTALL.md` / `docs/ARCHITECTURE.md` 同步更新。
+
+### 变更（破坏性）
+
+- **人设卡升级 5.0.0「演员脑」**：`whale.card.json` 改名「大肥鱼」，`identity` / `boundaries` /
+  `redlines.why` 改写为第一人称信念，新增 `actor.outer` / `actor.inner` 分层骨架；
+  `voice.moves`、`voice.avoid` 禁用词、P4 手感样本不再注入 prompt，改由质量门 L7 兜底。
+  整轮 prompt 由约 24KB 降到约 3.6KB。质量门补 L9（学习笔记式书面腔）。
+  控制台「人设」页编辑后仍热生效。
+- **控制台三页改版**：今日 / 记录 / 配置页新增环形配额、预算可视与数字化展示，
+  数据仍全部来自本机 API。
+
 ## [0.5.0] - 2026-12-04
 
 ### 变更（破坏性）
