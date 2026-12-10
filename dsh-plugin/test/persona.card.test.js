@@ -96,6 +96,9 @@ test('injectedText 不含 creatorNotes（写给人看不烧 token）', () => {
  * 为什么只查单值字段：示例（samples）、traits/contradictions/canon/loreIndex 都是**抽样**注入
  * （3–5 条 / 前 N 条），要求逐条出现是错的；单值字段没有抽样空间，少一个就是口径分叉。
  * 这次修掉的 3 项正是：behaviorStyle.interestFirst、stance[].misread、voice.jargon.allow。
+ *
+ * 2026-12-10（A 方案）：判据类字段（sentence/punctuation/emoji/avoid/samples、traits 仅首个行为句、
+ * stance.misread）已从"注入集"移出，这里同步撤掉它们的断言。
  */
 test('口径一致性：L0 认作已注入的单值字段，片段必须真出现在 compilePersona().text', async () => {
   const { compilePersona } = await import('../lib/persona/compile.js')
@@ -110,23 +113,22 @@ test('口径一致性：L0 认作已注入的单值字段，片段必须真出�
     ['identity.selfAwareness', card.identity.selfAwareness],
     ...card.identity.boundaries.map((x, i) => [`identity.boundaries[${i}]`, x]),
     ...card.voice.register.map((x, i) => [`voice.register[${i}]`, x]),
-    ...card.voice.moves.map((x, i) => [`voice.moves[${i}]`, x]),
+    // voice.moves 不再注入（演员脑：收法自审移出 prompt）
     ...card.voice.jargon.allow.map((x, i) => [`voice.jargon.allow[${i}]`, x]),
     ...Object.entries(card.voice.intensity).map(([k, x]) => [`voice.intensity.${k}`, x]),
-    ...card.voice.avoid.aiCues.map((x, i) => [`voice.avoid.aiCues[${i}]`, x]),
-    ...card.voice.avoid.bookish.map((x, i) => [`voice.avoid.bookish[${i}]`, x]),
-    ...card.voice.avoid.bannedWords.map((x, i) => [`voice.avoid.bannedWords[${i}]`, x]),
+    // voice.avoid.* 不再注入（演员脑：禁用词由质量门 L7 拦），故不在 pairs 里
     ['mindset.emotion.breakingPoint', card.mindset.emotion.breakingPoint],
     ...card.taste.watch.slice(0, 5).map((x, i) => [`taste.watch[${i}]`, x]),
-    ...card.taste.avoid.slice(0, 5).map((x, i) => [`taste.avoid[${i}]`, x]),
+    // taste.avoid 不再注入（演员脑：绕开清单不进 prompt），故不在 pairs 里
     ...card.stance.slice(0, 3).flatMap((s, i) => [
       [`stance[${i}].topic`, s.topic], [`stance[${i}].attitude`, s.attitude],
-      [`stance[${i}].how`, s.how], [`stance[${i}].misread`, s.misread],
+      [`stance[${i}].how`, s.how],
+      // stance.misread 不再注入（卡作者自注，不进 prompt）
     ]),
     ...card.redlines.slice(0, 4).flatMap((r, i) => [
       [`redlines[${i}].rule`, r.rule], [`redlines[${i}].instead`, r.instead],
     ]),
-    ...card.canon.slice(0, 4).flatMap((c) => [['canon.when', c.when], ['canon.say', c.say]]),
+    // canon 按冷却表抽样注入（最多 6 条，今天讲过的跳过），不要求前 4 条逐条出现
     ['behaviorStyle.interestFirst', card.behaviorStyle.interestFirst],
     ['loreIndex[0].oneLine', card.loreIndex[0].oneLine],
   ]
@@ -139,7 +141,7 @@ test('口径一致性：L0 认作已注入的单值字段，片段必须真出�
   // 真卡（whale）上再验一次三处真分叉
   const wtext = compilePersona(whaleCard, { state: deriveState({ events: [], card: whaleCard, now }), bank: null, roundId: 'L0' }).text
   assert.ok(wtext.includes(`低频词可用但少用：${whaleCard.voice.jargon.allow.join('、')}`), 'voice.jargon.allow 没进 P1')
-  assert.ok(wtext.includes(`别误解成：${whaleCard.stance[0].misread}`), 'stance[0].misread 没进 P1 立场括号')
+  assert.ok(!wtext.includes('别误解成：'), '演员脑：stance.misread 不再注入')
   assert.ok(wtext.includes(whaleCard.behaviorStyle.interestFirst), 'behaviorStyle 没进 P5 尾注')
 })
 
